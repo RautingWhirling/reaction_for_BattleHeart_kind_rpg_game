@@ -84,10 +84,6 @@ export const MONSTER_FAMILY_BY_ID: Record<MonsterFamilyId, MonsterFamilyMeta> = 
   MONSTER_FAMILIES.map((f) => [f.id, f])
 ) as Record<MonsterFamilyId, MonsterFamilyMeta>;
 
-const ROGUE_HIDE = ['Crossbow', 'Knife_Offhand', '2H_Crossbow', 'Knife'];
-const MAGE_HIDE = ['1H_Wand', '2H_Staff', 'Spellbook', 'Spellbook_open'];
-const BARB_HIDE = ['1H_Axe', '1H_Axe_Offhand', '2H_Axe', 'Mug', 'Barbarian_Round_Shield'];
-
 /**
  * Complete Battleheart Legacy-inspired Monster Bestiary Catalog:
  * - M1 Live & Playable (10 Monsters): 4 Goblins + 6 Undead (with full 3D rigged visuals, elemental affinities & active skills!)
@@ -147,14 +143,11 @@ export const MONSTER_CATALOG: MonsterArchetypeDef[] = [
       },
     ],
     visual: {
-      modelUrl: '/assets/kaykit/adventurers/Rogue_Hooded.glb',
+      modelUrl: 'procedural://goblin_thug',
       rigPreset: 'goblin',
-      scale: 0.82,
-      skinTint: 0x72b856,
+      scale: 0.94,
+      skinTint: 0x64a84c,
       goblinEars: true,
-      rightHandProp: '/assets/kaykit/weapons/dagger.gltf',
-      leftHandProp: '/assets/kaykit/weapons/dagger.gltf',
-      hideBuiltInNodes: ROGUE_HIDE,
     },
   },
   {
@@ -208,13 +201,11 @@ export const MONSTER_CATALOG: MonsterArchetypeDef[] = [
       },
     ],
     visual: {
-      modelUrl: '/assets/kaykit/adventurers/Rogue_Hooded.glb',
+      modelUrl: 'procedural://goblin_archer',
       rigPreset: 'goblin',
-      scale: 0.8,
-      skinTint: 0x6ba852,
+      scale: 0.94,
+      skinTint: 0x5c9b49,
       goblinEars: true,
-      rightHandProp: 'procedural://recurve_bow',
-      hideBuiltInNodes: ROGUE_HIDE,
     },
   },
   {
@@ -281,16 +272,14 @@ export const MONSTER_CATALOG: MonsterArchetypeDef[] = [
       },
     ],
     visual: {
-      modelUrl: '/assets/kaykit/adventurers/Mage.glb',
+      modelUrl: 'procedural://goblin_shaman',
       rigPreset: 'goblin',
-      scale: 0.85,
-      skinTint: 0x58a84a,
+      scale: 1.02,
+      skinTint: 0x4f9447,
       emissiveHex: 0x15803d,
-      emissiveIntensity: 0.22,
+      emissiveIntensity: 0.16,
       goblinEars: true,
       auraColor: 0x22c55e,
-      rightHandProp: '/assets/kaykit/weapons/staff.gltf',
-      hideBuiltInNodes: MAGE_HIDE,
     },
   },
   {
@@ -344,13 +333,11 @@ export const MONSTER_CATALOG: MonsterArchetypeDef[] = [
       },
     ],
     visual: {
-      modelUrl: '/assets/kaykit/adventurers/Barbarian.glb',
+      modelUrl: 'procedural://goblin_brute',
       rigPreset: 'goblin_brute',
-      scale: 1.06,
-      skinTint: 0x5c9644,
+      scale: 1.32,
+      skinTint: 0x4d7c3f,
       goblinEars: true,
-      rightHandProp: '/assets/kaykit/weapons/axe_2handed.gltf',
-      hideBuiltInNodes: BARB_HIDE,
     },
   },
 

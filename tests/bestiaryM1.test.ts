@@ -13,6 +13,7 @@ import {
 } from '../src/core/bestiary/monsterCatalog';
 import { LegacyCombatEngine } from '../src/core/legacy/LegacyCombatEngine';
 import type { CombatActorTarget } from '../src/core/legacy/types';
+import { buildCustomGoblinRig, type GoblinVariantId } from '../src/showcase/GoblinModelBuilder';
 
 describe('Monster Bestiary M1 (Goblins + Undead, Affinities & Skill-Driven AI)', () => {
   it('registers 8 ecological families, 10 playable M1 monsters, 7 Boss profiles, and 4 arena encounters', () => {
@@ -198,5 +199,32 @@ describe('Monster Bestiary M1 (Goblins + Undead, Affinities & Skill-Driven AI)',
       tickDamageType: 'poison',
     });
     expect(engine.heroStatuses.some((s) => s.type === 'poison' && s.name === '哥布林毒箭')).toBe(true);
+  });
+
+  it('uses dedicated custom 3D Goblin rigs (no human-model reuse) and never accumulates roll rotation', () => {
+    const goblinVariants: GoblinVariantId[] = [
+      'goblin_thug',
+      'goblin_archer',
+      'goblin_shaman',
+      'goblin_brute',
+    ];
+    for (const id of goblinVariants) {
+      const def = MONSTER_BY_ID[id];
+      expect(def.visual?.modelUrl).toBe(`procedural://${id}`);
+      const rig = buildCustomGoblinRig(id);
+      expect(rig.weapons.length).toBeGreaterThanOrEqual(1);
+      expect(rig.materials.length).toBeGreaterThanOrEqual(4);
+
+      // Simulate 600 ticks across idle/move/attack/cast/hit and confirm zero pitch/roll accumulation!
+      let elapsed = 0;
+      const states = ['idle', 'move', 'attack', 'cast', 'hit'] as const;
+      for (let i = 0; i < 600; i++) {
+        elapsed += 1 / 60;
+        const st = states[Math.floor(i / 120) % states.length];
+        rig.updateAnimation(1 / 60, st, (i % 60) / 60, elapsed);
+        expect(Math.abs(rig.root.rotation.x)).toBeLessThan(0.01);
+        expect(Math.abs(rig.bodyGroup.rotation.x)).toBeLessThan(0.6);
+      }
+    }
   });
 });

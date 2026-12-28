@@ -30,6 +30,12 @@ import {
 } from '../core/navigation/steering';
 import type { Vec2 } from '../core/types';
 import { assetLoader } from './AssetLoader';
+import {
+  buildCustomGoblinRig,
+  type CustomGoblinRig,
+  type GoblinAnimState,
+  type GoblinVariantId,
+} from './GoblinModelBuilder';
 import { StatusAuraRenderer } from './StatusAuraParticles';
 
 export type SparringRole = 'warrior' | 'mage';
@@ -100,6 +106,10 @@ export class SparringDummy {
   private actions = new Map<string, THREE.AnimationAction>();
   private activeAction: THREE.AnimationAction | null = null;
   private skeletonRoot: THREE.Object3D | null = null;
+  private customGoblin: CustomGoblinRig | null = null;
+  private goblinAnimState: GoblinAnimState = 'idle';
+  private goblinAnimTimer = 0;
+  private goblinAnimDuration = 0.5;
   private heldWeapons: THREE.Object3D[] = [];
   private frogGroup: THREE.Group;
   private flashMaterials: Array<{
@@ -321,6 +331,28 @@ export class SparringDummy {
 
   public async load(): Promise<void> {
     const vis = this.archetype.visual;
+
+    // Dedicated Custom Articulated 3D Goblin Sculpt (Zero Human-Model Reuse & Zero Rolling Bug!)
+    if (
+      this.archetypeId === 'goblin_thug' ||
+      this.archetypeId === 'goblin_archer' ||
+      this.archetypeId === 'goblin_shaman' ||
+      this.archetypeId === 'goblin_brute'
+    ) {
+      const gob = buildCustomGoblinRig(this.archetypeId as GoblinVariantId);
+      gob.root.traverse((obj) => {
+        obj.userData.dummyId = this.id;
+      });
+      this.customGoblin = gob;
+      this.skeletonRoot = gob.root;
+      this.heldWeapons = gob.weapons;
+      this.flashMaterials = gob.materials;
+      this.container.add(gob.root);
+      this.goblinAnimState = 'idle';
+      gob.updateAnimation(0, 'idle', 0, 0);
+      return;
+    }
+
     const modelUrl =
       vis?.modelUrl ??
       (this.role === 'mage'
@@ -475,21 +507,8 @@ export class SparringDummy {
     const b = this.rigBones;
     if (!b || !preset || preset === 'skeleton') return;
 
-    if (preset === 'goblin') {
-      // Hunched agile green goblin silhouette!
-      if (b.spine) b.spine.rotation.x += 0.24;
-      if (b.head) b.head.scale.set(1.12, 1.05, 1.1);
-      if (b.upperArmL) b.upperArmL.scale.set(0.92, 1.12, 0.92);
-      if (b.upperArmR) b.upperArmR.scale.set(0.92, 1.12, 0.92);
-    } else if (preset === 'goblin_brute') {
-      // Broad muscular hunched tribal brute!
-      if (b.spine) b.spine.rotation.x += 0.16;
-      if (b.chest) b.chest.scale.set(1.24, 1.12, 1.2);
-      if (b.head) b.head.scale.set(0.86, 0.86, 0.86);
-      if (b.upperArmL) b.upperArmL.scale.set(1.2, 1.15, 1.2);
-      if (b.upperArmR) b.upperArmR.scale.set(1.2, 1.15, 1.2);
-    } else if (preset === 'skeleton_brute') {
-      // Towering broad-shouldered bone juggernaut!
+    // Strictly idempotent assignments (NEVER use += on bone rotations so zero in-place rolling can occur!)
+    if (preset === 'skeleton_brute') {
       if (b.hips) {
         const lift = b.hips.position.y * 0.22;
         b.hips.position.y += lift;
@@ -734,6 +753,11 @@ export class SparringDummy {
       this.prepareRigShapePreMixer();
       this.mixer.update(dt * timeScale);
       this.applyMonsterRigShape();
+    }
+    if (this.customGoblin && !timeStopped) {
+      this.goblinAnimTimer += dt * timeScale;
+      const prog = Math.min(1, this.goblinAnimTimer / Math.max(0.08, this.goblinAnimDuration));
+      this.customGoblin.updateAnimation(dt * timeScale, this.goblinAnimState, prog, this.elapsed);
     }
 
     if (this.lockReticle.visible) {
@@ -1228,6 +1252,21 @@ export class SparringDummy {
   }
 
   private playLoop(name: string, fade = 0.15): void {
+    if (this.customGoblin) {
+      if (this.oneShotRemaining > 0) return;
+      const nextState: GoblinAnimState =
+        name === 'Walking_A' || name === 'Running_B'
+          ? 'move'
+          : name === 'Spellcast_Raise'
+            ? 'cast'
+            : 'idle';
+      if (this.goblinAnimState !== nextState) {
+        this.goblinAnimState = nextState;
+        this.goblinAnimTimer = 0;
+        this.goblinAnimDuration = 0.8;
+      }
+      return;
+    }
     const next = this.actions.get(name) ?? this.actions.get('Idle');
     if (!next) return;
     if (this.activeAction === next && next.isRunning() && this.oneShotRemaining <= 0) return;
@@ -1245,6 +1284,19 @@ export class SparringDummy {
   }
 
   private playOneShot(name: string, fade = 0.08): number {
+    if (this.customGoblin) {
+      const nextState: GoblinAnimState = name.includes('Death')
+        ? 'death'
+        : name.includes('Hit')
+          ? 'hit'
+          : 'attack';
+      const dur = nextState === 'death' ? 0.55 : nextState === 'hit' ? 0.24 : 0.48;
+      this.goblinAnimState = nextState;
+      this.goblinAnimTimer = 0;
+      this.goblinAnimDuration = dur;
+      this.oneShotRemaining = dur;
+      return dur;
+    }
     const next = this.actions.get(name) ?? this.actions.get('Hit_A');
     if (!next) return 0.5;
     next.enabled = true;

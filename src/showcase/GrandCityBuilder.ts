@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { NavBounds, NavBoxObstacle } from '../core/navigation/NavGrid';
 import { assetLoader } from './AssetLoader';
+import { createCityBuildingArchetypes } from './CityBuildingArchetypes';
 import type { NpcModelVariant } from './NpcActor';
 import { PbrMaterialLibrary } from './PbrMaterialLibrary';
 
@@ -236,6 +237,7 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
   const doorHooks: BuildingDoorHook[] = [];
   const torches: TorchLightNode[] = [];
   const waterMeshes: THREE.Mesh[] = [];
+  const windmillBlades: THREE.Object3D[] = [];
   let crystalMesh: THREE.Object3D | null = null;
   let armillaryOuter: THREE.Object3D | null = null;
   let armillaryInner: THREE.Object3D | null = null;
@@ -581,8 +583,10 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
   group.add(tier1Floor);
   walkableMeshes.push(tier1Floor);
 
+  // Two-sided Plains Ring Cobblestone Street (r ∈ [74.8m, 80.6m]):
+  // Leaves r ∈ [69.0m, 74.4m] for cliffside inner-street shops/arcades & r ∈ [81.4m, 92.4m] for outer landmarks/manors!
   const plainsBoulevard = new THREE.Mesh(
-    setPlanarUvs(new THREE.RingGeometry(70.5, 77.2, 64, 3), 4.5),
+    setPlanarUvs(new THREE.RingGeometry(74.8, 80.6, 64, 3), 4.5),
     ringCobbleMat
   );
   plainsBoulevard.rotation.x = -Math.PI / 2;
@@ -1307,6 +1311,18 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
       });
     }
   };
+
+  // Initialize 8 Diverse Non-Enterable Background Architectural Archetypes
+  const arch = createCityBuildingArchetypes({
+    group,
+    mat,
+    trackGeo,
+    getHeightAt: getGrandCityHeightAt,
+    addRotatedBoxCollider,
+    addBoxCollider,
+    createGableRoofGeo,
+    windmillBlades,
+  });
 
   // =========================================================================
   // 5. TIER 3 — MONT-SAINT-MICHEL × GREEK TEMPLE PRONAOS DRAGONSREACH CITADEL
@@ -2483,16 +2499,34 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     },
   });
 
-  const enchantSlot = windSlotPos(156, 51.4);
-  buildDetailedNordicHouse({
-    ...enchantSlot,
-    w: 9.8,
-    d: 7.2,
-    h: 5.5,
-    twoStory: true,
+  // Diverse Wind District Background Architecture filling open pockets (non-enterable skyline variety!)
+  arch.buildTurretSplitCottage({
+    ...windSlotPos(157, 51.6),
     roofMat: mat.roofRoyal,
     plasterMat: mat.plasterCream,
-    bannerColor: mat.purpleCloth,
+  });
+  arch.buildOctagonalConservatory({
+    ...windSlotPos(142, 51.8),
+    radius: 3.05,
+  });
+  arch.buildStreetClockTower({
+    ...windSlotPos(71, 51.6),
+  });
+  arch.buildSteppedGableTownhouse({
+    ...windSlotPos(109, 51.6),
+    w: 6.4,
+    d: 5.4,
+    plasterMat: mat.plasterWarm,
+    roofMat: mat.roofSlate,
+    awningMat: mat.royalBlue,
+  });
+  arch.buildSteppedGableTownhouse({
+    ...windSlotPos(-58, 52.0),
+    w: 6.2,
+    d: 5.2,
+    plasterMat: mat.plasterSage,
+    roofMat: mat.roofTerracotta,
+    awningMat: mat.crimson,
   });
 
   const nobleSlot1 = windSlotPos(-46, 51.8);
@@ -2614,8 +2648,8 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
   buildGatehouse(1, mat.crimson); // South Main Gatehouse
   buildGatehouse(-1, mat.royalBlue); // North Fortress Gate
 
-  // Helper for Plains Outer Ring buildings positioned around r = 83.8m facing INWARD
-  const plainsSlot = (deg: number, r = 83.8) => {
+  // Helper for Plains Outer Ring buildings positioned around r = 85.4m facing INWARD toward the two-sided street
+  const plainsSlot = (deg: number, r = 85.4) => {
     const rad = (deg * Math.PI) / 180;
     const x = Math.cos(rad) * r;
     const z = Math.sin(rad) * r;
@@ -2623,10 +2657,19 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     return { x, z, yaw };
   };
 
+  // Helper for Plains INNER Ring roadside buildings (r = 71.4m backed against 7m Wind cliff, facing OUTWARD to street!)
+  const plainsInnerSlot = (deg: number, r = 71.4) => {
+    const rad = (deg * Math.PI) / 180;
+    const x = Math.cos(rad) * r;
+    const z = Math.sin(rad) * r;
+    const yaw = Math.atan2(x, z); // Local +Z faces outward onto the r = 74.8..80.6 cobblestone boulevard!
+    return { x, z, yaw };
+  };
+
   // --- 7C. South-East Commercial Quarter: Warmaiden's Forge, Central Market Square, Bannered Mare Tavern, Chamber of Commerce ---
 
   // 1. Warmaiden's Forge (+73° — immediately right of South Gate!)
-  const forgeSlot = plainsSlot(73, 83.5);
+  const forgeSlot = plainsSlot(73, 85.2);
   buildDetailedNordicHouse({
     ...forgeSlot,
     w: 11.2,
@@ -2649,15 +2692,22 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     },
   });
   // Outdoor blazing forge furnace & anvil beside Warmaiden's!
-  const forgeAnvilPos = plainsSlot(67.5, 79.5);
+  const forgeAnvilPos = plainsSlot(67.5, 81.5);
   addBrazier(forgeAnvilPos.x, TIER_1_Y, forgeAnvilPos.z, true, 1.15);
 
-  // 2. Central Market Square (+58° — 6 colorful merchant stalls + carved stone town well!)
+  // 2. Central Market Square (+55° — 6 colorful merchant stalls flanking a carved stone town well!)
   const buildCentralMarket = () => {
     const stallMats = [mat.crimson, mat.royalBlue, mat.emeraldCloth, mat.amberCloth, mat.purpleCloth, mat.crimson];
-    const stallDegs = [63, 60, 57, 54, 51, 48];
-    for (let i = 0; i < stallDegs.length; i++) {
-      const { x, z, yaw } = plainsSlot(stallDegs[i], i % 2 === 0 ? 84.5 : 81.2);
+    const stallSpecs: Array<{ deg: number; r: number }> = [
+      { deg: 64.0, r: 86.2 },
+      { deg: 61.2, r: 83.6 },
+      { deg: 58.6, r: 86.2 },
+      { deg: 51.4, r: 86.2 },
+      { deg: 48.8, r: 83.6 },
+      { deg: 46.0, r: 86.2 },
+    ];
+    for (let i = 0; i < stallSpecs.length; i++) {
+      const { x, z, yaw } = plainsSlot(stallSpecs[i].deg, stallSpecs[i].r);
       const st = new THREE.Group();
       st.position.set(x, TIER_1_Y, z);
       st.rotation.y = yaw;
@@ -2680,8 +2730,8 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
       addBoxCollider(x, z, 1.7, 1.2);
     }
 
-    // Market Stone Well at +55.5°, r = 74.0
-    const wellPos = plainsSlot(55.5, 75.5);
+    // Market Stone Well centered cleanly in the open central alcove between stall wings (+55.0°, r = 84.8)
+    const wellPos = plainsSlot(55.0, 84.8);
     const wGrp = new THREE.Group();
     wGrp.position.set(wellPos.x, TIER_1_Y, wellPos.z);
     const wBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.4, 1.55, 1.1, 14)), mat.stoneBuilding);
@@ -2704,7 +2754,7 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
 
   // 3. The Bannered Mare Tavern (+37°)
   buildDetailedNordicHouse({
-    ...plainsSlot(37, 83.6),
+    ...plainsSlot(37, 85.4),
     w: 13.8,
     d: 8.8,
     h: 6.2,
@@ -2727,7 +2777,7 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
 
   // 4. Chamber of Commerce (+22°)
   buildDetailedNordicHouse({
-    ...plainsSlot(22, 83.8),
+    ...plainsSlot(22, 85.4),
     w: 11.4,
     d: 8.0,
     h: 5.8,
@@ -2748,23 +2798,21 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     },
   });
 
-  // 5. Tailor & Leather Workshop (+10°)
-  buildDetailedNordicHouse({
-    ...plainsSlot(10, 84.0),
-    w: 9.2,
-    d: 7.0,
-    h: 4.8,
-    twoStory: false,
-    roofMat: mat.roofWood,
+  // 5. Stepped-Gable Tailor & Clothier (+10° — crow-step European gable!)
+  arch.buildSteppedGableTownhouse({
+    ...plainsSlot(10, 85.4),
+    w: 7.4,
+    d: 6.2,
     plasterMat: mat.plasterSage,
-    bannerColor: mat.emeraldCloth,
+    roofMat: mat.roofTerracotta,
+    awningMat: mat.emeraldCloth,
   });
 
-  // --- 7D. East & North Plains Sectors: Stables, Granary, North Barracks & Eastern Houses ---
+  // --- 7D. East & North Plains Outer Sector (Diversified Silhouettes: L-Manors, Gambrel Mill, Spinning Windmill!) ---
 
   // 6. East Stables (-13°)
   buildDetailedNordicHouse({
-    ...plainsSlot(-13, 83.8),
+    ...plainsSlot(-13, 85.4),
     w: 12.0,
     d: 7.6,
     h: 4.6,
@@ -2785,24 +2833,29 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     },
   });
 
-  // 7–8. East Artisan Houses (-27°, -41°)
-  buildDetailedNordicHouse({ ...plainsSlot(-27, 84.0), w: 9.6, d: 7.2, h: 5.2, twoStory: true, roofMat: mat.roofSlate, plasterMat: mat.plasterWarm });
-  buildDetailedNordicHouse({ ...plainsSlot(-41, 84.0), w: 9.8, d: 7.4, h: 5.0, twoStory: true, roofMat: mat.roofWood, plasterMat: mat.plasterCream });
-
-  // 9. Royal Granary (-55°)
-  buildDetailedNordicHouse({
-    ...plainsSlot(-55, 83.8),
-    w: 11.8,
-    d: 8.2,
-    h: 5.8,
-    twoStory: true,
-    roofMat: mat.roofTerracotta,
+  // 7. L-Shaped East Artisan Manor (-27°)
+  arch.buildLShapedCourtyardManor({
+    ...plainsSlot(-27, 85.8),
+    roofMat: mat.roofSlate,
     plasterMat: mat.plasterWarm,
+    bannerMat: mat.amberCloth,
+  });
+
+  // 8. Gambrel Woodcutter & Saw Workshop (-41°)
+  arch.buildGambrelWorkshop({
+    ...plainsSlot(-41, 85.6),
+    roofMat: mat.roofWood,
+    plasterMat: mat.plasterCream,
+  });
+
+  // 9. Animated Spinning Royal Windmill & Grain Shed (-55°)
+  arch.buildNordicWindmill({
+    ...plainsSlot(-55, 86.0),
   });
 
   // 10. North Garrison Barracks (-71°)
   buildDetailedNordicHouse({
-    ...plainsSlot(-71, 83.4),
+    ...plainsSlot(-71, 85.2),
     w: 13.6,
     d: 8.4,
     h: 6.0,
@@ -2823,24 +2876,73 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     },
   });
 
-  // --- 7E. North-West & West Residential Quarter: Breezehome, Alchemy Shop & 9 Nordic Homes ---
+  // --- 7E. North-West & West Residential Quarter (Turret Cottages, L-Manors, Windmill, Gambrel, Stepped Gables!) ---
 
-  // 11. North Watch House (-109°)
-  buildDetailedNordicHouse({ ...plainsSlot(-109, 83.8), w: 11.2, d: 7.6, h: 5.4, twoStory: true, roofMat: mat.roofRoyal, plasterMat: mat.plasterCream, bannerColor: mat.royalBlue });
-  // 12–15. North-West Frostpine Residential Lane (-124°, -138°, -152°, -166°)
-  buildDetailedNordicHouse({ ...plainsSlot(-124, 84.0), w: 9.6, d: 7.2, h: 5.2, twoStory: true, roofMat: mat.roofWood, plasterMat: mat.plasterWarm });
-  buildDetailedNordicHouse({ ...plainsSlot(-138, 84.0), w: 10.2, d: 7.4, h: 5.4, twoStory: true, roofMat: mat.roofSlate, plasterMat: mat.plasterSage });
-  buildDetailedNordicHouse({ ...plainsSlot(-152, 84.0), w: 9.4, d: 7.0, h: 4.8, twoStory: false, roofMat: mat.roofTerracotta, plasterMat: mat.plasterCream });
-  buildDetailedNordicHouse({ ...plainsSlot(-166, 84.0), w: 10.0, d: 7.2, h: 5.2, twoStory: true, roofMat: mat.roofWood, plasterMat: mat.plasterWarm });
+  // 11. North-West Turret Watch House (-109°)
+  arch.buildTurretSplitCottage({
+    ...plainsSlot(-109, 85.8),
+    roofMat: mat.roofRoyal,
+    plasterMat: mat.plasterCream,
+  });
 
-  // 16–18. West Breezehome Residential Quarter (+166°, +152°, +138°)
-  buildDetailedNordicHouse({ ...plainsSlot(166, 84.0), w: 10.2, d: 7.4, h: 5.4, twoStory: true, roofMat: mat.roofSlate, plasterMat: mat.plasterWarm });
-  buildDetailedNordicHouse({ ...plainsSlot(152, 84.0), w: 9.8, d: 7.2, h: 5.2, twoStory: true, roofMat: mat.roofWood, plasterMat: mat.plasterCream });
-  buildDetailedNordicHouse({ ...plainsSlot(138, 84.0), w: 10.0, d: 7.4, h: 5.4, twoStory: true, roofMat: mat.roofTerracotta, plasterMat: mat.plasterSage });
+  // 12. L-Shaped Frostpine Courtyard Manor (-124°)
+  arch.buildLShapedCourtyardManor({
+    ...plainsSlot(-124, 85.8),
+    roofMat: mat.roofWood,
+    plasterMat: mat.plasterSage,
+    bannerMat: mat.emeraldCloth,
+  });
+
+  // 13. West-North Spinning Windmill (-139°)
+  arch.buildNordicWindmill({
+    ...plainsSlot(-139, 86.0),
+  });
+
+  // 14. Gambrel Mead Brewery (-153°)
+  arch.buildGambrelWorkshop({
+    ...plainsSlot(-153, 85.6),
+    roofMat: mat.roofTerracotta,
+    plasterMat: mat.plasterWarm,
+  });
+
+  // 15. Stepped-Gable West-Gate Chandler (-167°)
+  arch.buildSteppedGableTownhouse({
+    ...plainsSlot(-167, 85.4),
+    w: 7.2,
+    d: 6.0,
+    plasterMat: mat.plasterCream,
+    roofMat: mat.roofSlate,
+    awningMat: mat.crimson,
+  });
+
+  // 16. West Turret Split-Level Residence (+166°)
+  arch.buildTurretSplitCottage({
+    ...plainsSlot(166, 85.8),
+    roofMat: mat.roofSlate,
+    plasterMat: mat.plasterWarm,
+  });
+
+  // 17. L-Shaped Breezehome Neighbor Manor (+151°)
+  arch.buildLShapedCourtyardManor({
+    ...plainsSlot(151, 85.8),
+    roofMat: mat.roofTerracotta,
+    plasterMat: mat.plasterCream,
+    bannerMat: mat.royalBlue,
+  });
+
+  // 18. Stepped-Gable Apothecary & Glassworks (+137°)
+  arch.buildSteppedGableTownhouse({
+    ...plainsSlot(137, 85.4),
+    w: 7.2,
+    d: 6.0,
+    plasterMat: mat.plasterSage,
+    roofMat: mat.roofWood,
+    awningMat: mat.purpleCloth,
+  });
 
   // 19. Arcadia's Alchemy Shop (+123°)
   buildDetailedNordicHouse({
-    ...plainsSlot(123, 83.6),
+    ...plainsSlot(123, 85.2),
     w: 10.4,
     d: 7.6,
     h: 5.4,
@@ -2863,7 +2965,7 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
 
   // 20. Breezehome — Player's Residence (+107° — immediately left of South Gate Plaza!)
   buildDetailedNordicHouse({
-    ...plainsSlot(107, 83.4),
+    ...plainsSlot(107, 85.0),
     w: 11.4,
     d: 7.8,
     h: 5.6,
@@ -2884,6 +2986,94 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     },
   });
 
+  // --- 7F. INNER SIDE OF PLAINS CIRCULAR STREET (14 Compact Cliffside Shops, Arcades, Clock Towers & Conservatories!) ---
+  // Creates true cozy Skyrim two-sided streets with varied silhouettes lining BOTH sides of the road!
+
+  // Southeast Cliffside Street Front (+14° .. +66°)
+  arch.buildSteppedGableTownhouse({
+    ...plainsInnerSlot(67, 71.4),
+    w: 6.0,
+    d: 4.8,
+    plasterMat: mat.plasterCream,
+    roofMat: mat.roofTerracotta,
+    awningMat: mat.crimson,
+  }); // Cozy South-Gate Stepped-Gable Shop (avoids stacking under Wind +71° Clock Tower!)
+  arch.buildStoneArcadeGallery({
+    ...plainsInnerSlot(54, 71.4),
+    length: 11.2,
+    awningMat: mat.crimson,
+    roofMat: mat.roofTerracotta,
+  });
+  arch.buildSteppedGableTownhouse({
+    ...plainsInnerSlot(38, 71.4),
+    w: 6.2,
+    d: 4.8,
+    plasterMat: mat.plasterWarm,
+    roofMat: mat.roofWood,
+    awningMat: mat.amberCloth,
+  });
+  arch.buildOctagonalConservatory({ ...plainsInnerSlot(24, 71.5), radius: 2.7 });
+  arch.buildSteppedGableTownhouse({
+    ...plainsInnerSlot(13, 71.4),
+    w: 5.8,
+    d: 4.6,
+    plasterMat: mat.plasterCream,
+    roofMat: mat.roofSlate,
+    awningMat: mat.royalBlue,
+  });
+
+  // Northeast Cliffside Street Front (-18° .. -68°)
+  arch.buildStoneArcadeGallery({
+    ...plainsInnerSlot(-19, 71.4),
+    length: 10.4,
+    awningMat: mat.amberCloth,
+    roofMat: mat.roofWood,
+  });
+  arch.buildSteppedGableTownhouse({
+    ...plainsInnerSlot(-35, 71.4),
+    w: 6.0,
+    d: 4.8,
+    plasterMat: mat.plasterSage,
+    roofMat: mat.roofTerracotta,
+    awningMat: mat.emeraldCloth,
+  });
+  arch.buildStreetClockTower({ ...plainsInnerSlot(-52, 71.4) });
+  arch.buildSteppedGableTownhouse({
+    ...plainsInnerSlot(-68, 71.4),
+    w: 6.2,
+    d: 4.8,
+    plasterMat: mat.plasterCream,
+    roofMat: mat.roofRoyal,
+    awningMat: mat.royalBlue,
+  });
+
+  // Northwest Cliffside Street Front (-114° .. -154°)
+  arch.buildStoneArcadeGallery({
+    ...plainsInnerSlot(-115, 71.4),
+    length: 10.6,
+    awningMat: mat.royalBlue,
+    roofMat: mat.roofSlate,
+  });
+  arch.buildSteppedGableTownhouse({
+    ...plainsInnerSlot(-133, 71.4),
+    w: 6.2,
+    d: 4.8,
+    plasterMat: mat.plasterWarm,
+    roofMat: mat.roofWood,
+    awningMat: mat.crimson,
+  });
+  arch.buildOctagonalConservatory({ ...plainsInnerSlot(-154, 71.5), radius: 2.75 });
+
+  // Southwest Cliffside Street Front (+116° .. +156°)
+  arch.buildOctagonalConservatory({ ...plainsInnerSlot(116, 71.5), radius: 2.75 });
+  arch.buildStoneArcadeGallery({
+    ...plainsInnerSlot(135, 71.4),
+    length: 10.8,
+    awningMat: mat.emeraldCloth,
+    roofMat: mat.roofSlate,
+  });
+  arch.buildStreetClockTower({ ...plainsInnerSlot(156, 71.4) }); // West-Quarter Stone Clock Belfry (balanced across quadrants!)
+
   // =========================================================================
   // 8. Lush Urban Landscaping: Pines, Warm Boulevards Braziers & Solid Banner Standards
   // =========================================================================
@@ -2891,9 +3081,9 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
   // Ring of warm street braziers along Plains & Wind boulevards (budgeted PointLights on key landmarks!)
   for (let deg = 0; deg < 360; deg += 30) {
     const rad = (deg * Math.PI) / 180;
-    // Plains boulevard inner kerb braziers
+    // Plains boulevard inner kerb braziers (aligned cleanly with r = 74.8..80.6 street!)
     if (deg % 90 !== 0) {
-      addBrazier(Math.cos(rad) * 69.8, TIER_1_Y, Math.sin(rad) * 69.8, deg === 60 || deg === 120, 0.92);
+      addBrazier(Math.cos(rad) * 74.3, TIER_1_Y, Math.sin(rad) * 74.3, deg === 60 || deg === 120, 0.92);
     }
     // Wind boulevard inner kerb braziers
     if (deg !== 90 && deg !== 270) {
@@ -2904,11 +3094,11 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
   addBrazier(-6.2, TIER_1_Y, 72.0, true, 1.1);
   addBrazier(6.2, TIER_1_Y, 72.0, true, 1.1);
 
-  // Strict Roadside-Only Nordic Pine Landscaping (NEVER planted on any circular boulevard, spoke, or plaza!)
+  // Strict Roadside-Only Nordic Pine Landscaping (NEVER planted on any circular boulevard, spoke, plaza, or inner shop!)
   const isPointOnAnyRoadOrPlaza = (x: number, z: number): boolean => {
     const r = Math.hypot(x, z);
-    // Reject Plains Boulevard (70.5..77.2 with 1.2m kerb buffer) & Wind Boulevard (37.0..43.5 with 1.1m buffer)
-    if (r >= 69.3 && r <= 78.4) return true;
+    // Reject Plains inner shop band + circular boulevard (68.0..81.6) & Wind Boulevard (35.9..44.6)
+    if (r >= 68.0 && r <= 81.8) return true;
     if (r >= 35.9 && r <= 44.6) return true;
     // Reject Stairway Ramp Bands
     if (r >= CLOUD_RADIUS - 0.5 && r <= WIND_INNER_RADIUS + 0.5) return true;
@@ -2931,47 +3121,42 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     addNordicPine(x, z, scale);
   };
 
-  // Wind Ring Roadside Pines: tucked strictly on the outer green lawn wedges (r = 46.2..55.0) & cliff edge (r = 35.2)
+  // Wind Ring Roadside Pines: tucked neatly in remaining garden gaps between Wind landmarks
   const windRoadsidePines: Array<[number, number, number]> = [
-    [68, 46.5, 1.15],
-    [112, 46.5, 1.15],
-    [142, 47.0, 1.1],
+    [64, 46.8, 1.1],
+    [116, 46.8, 1.1],
     [168, 46.8, 1.05],
     [-168, 46.8, 1.05],
     [-145, 47.2, 1.15],
     [-123, 47.0, 1.1],
     [-101, 47.2, 1.05],
     [-81, 47.2, 1.05],
-    [-58, 47.0, 1.15],
     [-34, 47.2, 1.1],
     [-10, 47.0, 1.05],
     [10, 47.0, 1.05],
     [32, 55.2, 1.1],
-    [68, 55.2, 1.1],
-    [112, 55.2, 1.1],
   ];
   for (const [deg, rr, sc] of windRoadsidePines) {
     addRoadsidePine(deg, rr, sc);
   }
 
-  // Plains Ring Roadside Pines: planted strictly along the outer verge (r = 79.2) in gaps between buildings!
+  // Plains Ring Roadside Pines: tucked strictly in the garden pockets between outer buildings (r = 84.5m)!
   const plainsRoadsidePines: Array<[number, number, number]> = [
-    [66, 79.4, 1.1],
-    [45, 79.4, 1.1],
-    [30, 79.4, 1.05],
-    [16, 79.4, 1.05],
-    [-20, 79.4, 1.1],
-    [-34, 79.4, 1.1],
-    [-48, 79.4, 1.1],
-    [-63, 79.4, 1.05],
-    [-116, 79.4, 1.1],
-    [-131, 79.4, 1.1],
-    [-145, 79.4, 1.05],
-    [-159, 79.4, 1.1],
-    [159, 79.4, 1.1],
-    [145, 79.4, 1.1],
-    [131, 79.4, 1.1],
-    [115, 79.4, 1.05],
+    [44, 84.5, 1.1],
+    [29, 84.5, 1.05],
+    [16, 84.5, 1.05],
+    [-20, 84.5, 1.1],
+    [-34, 84.5, 1.1],
+    [-48, 84.5, 1.1],
+    [-63, 84.5, 1.05],
+    [-116, 84.5, 1.1],
+    [-131, 84.5, 1.1],
+    [-146, 84.5, 1.05],
+    [-160, 84.5, 1.1],
+    [159, 84.5, 1.1],
+    [144, 84.5, 1.1],
+    [130, 84.5, 1.1],
+    [115, 84.5, 1.05],
   ];
   for (const [deg, rr, sc] of plainsRoadsidePines) {
     addRoadsidePine(deg, rr, sc);
@@ -3160,6 +3345,9 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     }
     if (portalRing) {
       portalRing.rotation.z -= dt * 1.8;
+    }
+    for (const blades of windmillBlades) {
+      blades.rotation.z -= dt * 0.55;
     }
     for (const wm of waterMeshes) {
       const m = wm.material as THREE.MeshStandardMaterial;
