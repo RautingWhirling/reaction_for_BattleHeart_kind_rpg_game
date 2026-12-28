@@ -1,0 +1,31 @@
+# 依赖与本地隔离缓存
+node_modules/
+.cache/
+.npm/
+
+# 构建与测试产物
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+
+# 环境变量与日志
+.env
+.env.*
+*.local
+*.log
+npm-debug.log*
+
+# 编辑器与操作系统临时文件
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 大体积原始安装包或临时压缩包（避免误提交）
+*.apk
+*.zip
+*.rar
+*.7z
