@@ -2,6 +2,16 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { SoundEngine } from '../audio/SoundEngine';
 import {
+  ARENA_ENCOUNTER_PRESETS,
+  MONSTER_BY_ID,
+} from '../core/bestiary/monsterCatalog';
+import type {
+  MonsterAbilityDef,
+  MonsterActiveCast,
+  MonsterTelegraphSnapshot,
+  MonsterTier,
+} from '../core/bestiary/types';
+import {
   hasLegacyStatus,
   isActorHardCC,
   LegacyCombatEngine,
@@ -20,6 +30,7 @@ import type {
   LegacyComputedStats,
   LegacyDamageType,
   LegacyStatusEffect,
+  LegacyStatusType,
 } from '../core/legacy/types';
 import { NavGrid } from '../core/navigation/NavGrid';
 import type { DynamicObstacleCircle } from '../core/navigation/steering';
@@ -51,7 +62,7 @@ import { SkillVfxManager } from './SkillVfx';
 import { SparringDummy } from './SparringDummy';
 import { StatusAuraRenderer } from './StatusAuraParticles';
 
-export type ArenaMode = 'dummies' | 'combat_pack';
+export type ArenaMode = 'dummies' | 'combat_pack' | 'goblin_raid' | 'undead_legion' | 'custom_bestiary';
 
 export interface ShowcaseFloatingText {
   id: number;
@@ -73,6 +84,8 @@ export type SelectedEntityHud =
   | {
       kind: 'enemy';
       id: string;
+      archetypeId: string;
+      tier: MonsterTier;
       name: string;
       hp: number;
       maxHp: number;
@@ -82,6 +95,8 @@ export type SelectedEntityHud =
       inRange: boolean;
       isHeroMoving: boolean;
       statuses: LegacyStatusEffect[];
+      affinities: Partial<Record<LegacyDamageType, number>>;
+      activeCast: MonsterActiveCast | null;
       aggroTargetName?: string | null;
     }
   | {
@@ -161,6 +176,8 @@ export interface ShowcaseUiState {
   currentDistrict: CityDistrictDef | null;
   districts: CityDistrictDef[];
   doorCount: number;
+  bestiaryKills: Record<string, number>;
+  activeEncounterLabel: string;
 }
 
 interface HomingProjectile {
@@ -184,6 +201,13 @@ interface EnemyProjectile {
   speed: number;
   life: number;
   reflected: boolean;
+  extraDebuff?: {
+    type: LegacyStatusType;
+    name: string;
+    duration: number;
+    tickDamage?: number;
+    tickDamageType?: LegacyDamageType;
+  };
 }
 
 interface ActivePathDash {
@@ -262,6 +286,8 @@ export class ShowcaseEngine {
   private hoverRef: SelectionRef = null;
   private manualPreviewLock = false;
   private arenaMode: ArenaMode = 'dummies';
+  private activeEncounterLabel = '双人木桩（测试）';
+  private bestiaryKills: Record<string, number> = {};
 
   private settings: GameSettings = {
     autoMoveOnSelect: false,
@@ -498,7 +524,11 @@ export class ShowcaseEngine {
   }
 
   public async spawnArenaEnemies(mode: ArenaMode): Promise<void> {
+    const preset =
+      ARENA_ENCOUNTER_PRESETS.find((p) => p.id === mode) ?? ARENA_ENCOUNTER_PRESETS[0];
     this.arenaMode = mode;
+    this.activeEncounterLabel = preset.name;
+    this.legacy.hp = this.legacy.stats.maxHp;
     this.setSelected(null);
 
     for (const d of this.dummies) {
@@ -507,46 +537,90 @@ export class ShowcaseEngine {
     }
     this.dummies = [];
 
-    const ac = this.hall?.arenaCenter ?? new THREE.Vector3(26.5, 3.2, 0.5);
+    const ac = this.hall?.arenaCenter ?? new THREE.Vector3(44.5, 7.0, 18.0);
     const makePos = (ox: number, oz: number) =>
       new THREE.Vector3(ac.x + ox, this.getGroundY(ac.x + ox, ac.z + oz) + 0.05, ac.z + oz);
 
-    const specs =
-      mode === 'dummies'
-        ? [
-            { id: 'dummy_warrior', name: '骸骨剑士', role: 'warrior' as const, pos: makePos(1.2, -1.6), maxHp: 600 },
-            { id: 'dummy_mage', name: '骸骨法师', role: 'mage' as const, pos: makePos(2.2, 1.8), maxHp: 480 },
-          ]
-        : [
-            { id: 'pack_w1', name: '骸骨剑士·甲', role: 'warrior' as const, pos: makePos(-1.2, -3.2), maxHp: 560 },
-            { id: 'pack_w2', name: '骸骨剑士·乙', role: 'warrior' as const, pos: makePos(1.8, -0.5), maxHp: 560 },
-            { id: 'pack_w3', name: '骸骨剑士·丙', role: 'warrior' as const, pos: makePos(-0.8, 3.1), maxHp: 560 },
-            { id: 'pack_m1', name: '暗影骸骨法师', role: 'mage' as const, pos: makePos(4.0, -2.0), maxHp: 420 },
-            { id: 'pack_m2', name: '冰霜骸骨法师', role: 'mage' as const, pos: makePos(3.8, 2.2), maxHp: 420 },
-          ];
+    const counters: Record<string, number> = {};
+    this.dummies = preset.spawns.map((sp, idx) => {
+      const arch = MONSTER_BY_ID[sp.archetypeId] ?? MONSTER_BY_ID.skeleton_warrior;
+      counters[arch.id] = (counters[arch.id] ?? 0) + 1;
+      const totalSame = preset.spawns.filter((x) => x.archetypeId === sp.archetypeId).length;
+      const suffix = totalSame > 1 ? `·${['甲', '乙', '丙', '丁', '戊'][counters[arch.id] - 1] ?? counters[arch.id]}` : '';
+      return new SparringDummy({
+        id: `${preset.id}_${arch.id}_${idx}`,
+        archetypeId: arch.id,
+        name: `${arch.name}${suffix}`,
+        spawnPos: makePos(sp.offsetX, sp.offsetZ),
+      });
+    });
 
-    this.dummies = specs.map(
-      (s) =>
-        new SparringDummy({
-          id: s.id,
-          name: s.name,
-          role: s.role,
-          spawnPos: s.pos,
-          maxHp: s.maxHp,
-        })
-    );
     for (const d of this.dummies) this.scene.add(d.container);
     this.rebakeNavGrid();
     await Promise.all(this.dummies.map((d) => d.load()));
 
     if (this.ready) {
-      this.callbacks.onToast(
-        mode === 'combat_pack'
-          ? '勇士工会演武场已开启「群怪实战 (5敌)」！可通过左上角地标传送直达演武场！'
-          : '勇士工会演武场已切换为「双人训练木桩」。'
-      );
+      this.callbacks.onToast(`天空演武场已切换为【${preset.name}】！`);
       this.pushState();
     }
+  }
+
+  /**
+   * Spawns any implemented Bestiary monster (1 or a squad of 3) directly into the Skyforge Arena
+   * and teleports Hero to the Arena if Hero is currently far away!
+   */
+  public async spawnBestiaryMonster(archetypeId: string, count = 1): Promise<void> {
+    const arch = MONSTER_BY_ID[archetypeId];
+    if (!arch || !arch.implemented) {
+      this.callbacks.onToast('该怪物将在后续 M2/M3 阶段实装！');
+      return;
+    }
+
+    this.arenaMode = 'custom_bestiary';
+    this.activeEncounterLabel = `${arch.name} ×${count}（图鉴试招）`;
+    this.legacy.hp = this.legacy.stats.maxHp;
+    this.setSelected(null);
+
+    for (const d of this.dummies) {
+      this.scene.remove(d.container);
+      d.dispose();
+    }
+    this.dummies = [];
+
+    const ac = this.hall?.arenaCenter ?? new THREE.Vector3(44.5, 7.0, 18.0);
+    const makePos = (ox: number, oz: number) =>
+      new THREE.Vector3(ac.x + ox, this.getGroundY(ac.x + ox, ac.z + oz) + 0.05, ac.z + oz);
+
+    const offsets =
+      count === 1
+        ? [{ ox: 1.4, oz: 0 }]
+        : [
+            { ox: 1.2, oz: -2.4 },
+            { ox: 2.2, oz: 0.4 },
+            { ox: 0.8, oz: 2.8 },
+          ];
+
+    this.dummies = offsets.slice(0, count).map((off, idx) => {
+      const suffix = count > 1 ? `·${['甲', '乙', '丙'][idx] ?? idx + 1}` : '';
+      return new SparringDummy({
+        id: `bestiary_${arch.id}_${idx}_${Date.now()}`,
+        archetypeId: arch.id,
+        name: `${arch.name}${suffix}`,
+        spawnPos: makePos(off.ox, off.oz),
+      });
+    });
+
+    for (const d of this.dummies) this.scene.add(d.container);
+    this.rebakeNavGrid();
+    await Promise.all(this.dummies.map((d) => d.load()));
+
+    if (Math.hypot(this.heroPos.x - ac.x, this.heroPos.z - ac.z) > 16) {
+      this.teleportToDistrict('jorrvaskr');
+    }
+    this.callbacks.onToast(
+      `已从怪兽图鉴召唤【${arch.name} ×${count}】至天空演武场，注意观察弱点与施法预警！`
+    );
+    this.pushState();
   }
 
   private buildNavDebugOverlay(): void {
@@ -703,10 +777,9 @@ export class ShowcaseEngine {
         ? { x: this.hall.chestPos.x, z: this.hall.chestPos.z }
         : null;
 
-    // Authentic Stealth aggro check: live, non-CC enemies actively targeting Hero in combat_pack mode!
-    // If all enemies have shifted their aggro onto Companions (e.g. Mummy/Wolf), Hero can safely enter Stealth!
+    // Authentic Stealth aggro check: live, non-CC enemies actively targeting Hero in active combat encounters!
     const isTargetedByEnemies =
-      this.arenaMode === 'combat_pack' &&
+      this.arenaMode !== 'dummies' &&
       this.dummies.some(
         (d) =>
           d.state === 'alive' &&
@@ -753,9 +826,48 @@ export class ShowcaseEngine {
       const ct = enemiesMap.get(d.id);
       if (!ct) continue;
       const died = d.syncFromCombatTarget(ct, this.heroPos);
-      if (died && this.selected?.kind === 'enemy' && this.selected.id === d.id) {
-        this.autoSelectNextEnemy(d.id);
+      if (died) {
+        this.onMonsterDefeated(d);
+        if (this.selected?.kind === 'enemy' && this.selected.id === d.id) {
+          this.autoSelectNextEnemy(d.id);
+        }
       }
+    }
+  }
+
+  private onMonsterDefeated(d: SparringDummy): void {
+    this.bestiaryKills[d.archetypeId] = (this.bestiaryKills[d.archetypeId] ?? 0) + 1;
+    // Trigger on-death signature abilities (e.g., Charbone Champion `Ashen Detonation` 3.6m fire explosion!)
+    const deathAb = d.archetype.abilities.find((a) => a.isOnDeath && a.kind === 'death_flame_nova');
+    if (deathAb && this.arenaMode !== 'dummies') {
+      const r = deathAb.radius ?? 3.6;
+      const dmg = Math.round(d.archetype.attackDamage * (deathAb.damageMult ?? 1.9));
+      this.sound.playExplosion();
+      this.skillVfx.spawnEventVfx({
+        type: 'vfx_meteor',
+        x: d.pos.x,
+        z: d.pos.z,
+        radius: r,
+        color: 0xf97316,
+      });
+      this.spawnFloatingText(d.pos, `💥 ${deathAb.name}!`, 'crit');
+      const attackerCt = d.toCombatTarget();
+      if (Math.hypot(this.heroPos.x - d.pos.x, this.heroPos.z - d.pos.z) <= r) {
+        this.legacy.applyEnemyAttackToHero(attackerCt, dmg, 'fire', {
+          type: 'burn',
+          name: '冥火灼烧',
+          duration: 4.0,
+          tickDamage: 10,
+          tickDamageType: 'fire',
+        });
+      }
+      for (const comp of this.legacy.companions) {
+        if (!comp.alive) continue;
+        if (Math.hypot(comp.x - d.pos.x, comp.z - d.pos.z) <= r) {
+          this.legacy.applyEnemyAttackToCompanion(attackerCt, comp.id, dmg, 'fire');
+        }
+      }
+      this.flushLegacyEvents();
     }
   }
 
@@ -1425,47 +1537,214 @@ export class ShowcaseEngine {
     });
   }
 
-  /**
-   * Launches a visible dark-magic orb from Skeleton Mages toward Hero!
-   * When Hero activates Paladin `Mirror Shield`, this orb visibly bounces straight back at the Mage!
-   */
   private spawnEnemyProjectile(
     attacker: SparringDummy,
     target: FriendlyCombatTarget,
     rawDamage: number,
-    damageType: LegacyDamageType
+    damageType: LegacyDamageType,
+    projectileKind: 'shadow' | 'arrow' | 'poison' | 'frost' = 'shadow',
+    extraDebuff?: EnemyProjectile['extraDebuff']
   ): void {
     const origin = new THREE.Vector3(attacker.pos.x, attacker.pos.y + 1.3, attacker.pos.z);
-    const grp = new THREE.Group();
-    const core = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.24, 1),
-      new THREE.MeshBasicMaterial({ color: 0xa855f7 })
-    );
-    const halo = new THREE.Mesh(
-      new THREE.SphereGeometry(0.38, 10, 8),
-      new THREE.MeshBasicMaterial({
-        color: 0xc084fc,
-        transparent: true,
-        opacity: 0.45,
-        depthWrite: false,
-      })
-    );
-    grp.add(core, halo);
-    grp.position.copy(origin);
-    this.scene.add(grp);
+    let mesh: THREE.Object3D;
+
+    if (projectileKind === 'arrow' && this.arrowTemplate) {
+      mesh = this.arrowTemplate.clone(true);
+      mesh.scale.setScalar(1.2);
+      mesh.rotation.y = Math.atan2(target.x - attacker.pos.x, target.z - attacker.pos.z);
+      this.sound.playSkill('fan_of_knives');
+    } else {
+      const colorMap: Record<typeof projectileKind, [number, number]> = {
+        shadow: [0xa855f7, 0xc084fc],
+        poison: [0x22c55e, 0x86efac],
+        frost: [0x38bdf8, 0xbae6fd],
+        arrow: [0xfbbf24, 0xfef08a],
+      };
+      const [coreHex, haloHex] = colorMap[projectileKind];
+      const grp = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.24, 1),
+        new THREE.MeshBasicMaterial({ color: coreHex })
+      );
+      const halo = new THREE.Mesh(
+        new THREE.SphereGeometry(0.38, 10, 8),
+        new THREE.MeshBasicMaterial({
+          color: haloHex,
+          transparent: true,
+          opacity: 0.48,
+          depthWrite: false,
+        })
+      );
+      grp.add(core, halo);
+      mesh = grp;
+    }
+    mesh.position.copy(origin);
+    this.scene.add(mesh);
 
     this.enemyProjectiles.push({
-      mesh: grp,
+      mesh,
       pos: origin,
       attackerId: attacker.id,
       targetKind: target.kind,
       targetId: target.id,
       rawDamage,
       damageType,
-      speed: 10.5,
+      speed: projectileKind === 'arrow' ? 16.5 : 10.8,
       life: 0,
       reflected: false,
+      extraDebuff,
     });
+  }
+
+  /**
+   * Executes a completed Bestiary Monster Skill (Goblin Shaman Mend, Brute Leap Slam,
+   * Skeleton Whirlwind, Crypt Wraith Howl, Venom Arrow, Frost Orb, Piercing Arrow, etc.)!
+   */
+  private handleMonsterAbilityComplete(
+    attacker: SparringDummy,
+    ability: MonsterAbilityDef,
+    castTargetId: string | null,
+    targetX: number,
+    targetZ: number
+  ): void {
+    const baseDmg = Math.round(attacker.archetype.attackDamage * (ability.damageMult ?? 1.4));
+    const dmgType = ability.damageType ?? attacker.archetype.damageType;
+    const attackerCt = attacker.toCombatTarget();
+    const friendlies = this.legacy.getFriendlyCombatTargets(this.heroPos.x, this.heroPos.z);
+
+    if (ability.kind === 'heal_ally') {
+      const ally =
+        this.dummies.find((x) => x.id === castTargetId && x.state === 'alive') ?? attacker;
+      const healAmt = ally.healByAbility(ally.maxHp * (ability.healRatio ?? 0.3));
+      this.sound.playHeal();
+      this.skillVfx.spawnEventVfx({
+        type: 'vfx_cleanse',
+        x: ally.pos.x,
+        z: ally.pos.z,
+        radius: 1.8,
+        color: 0x22c55e,
+      });
+      this.spawnFloatingText(ally.pos, `+${healAmt} 部落治疗!`, 'heal');
+      return;
+    }
+
+    if (ability.kind === 'leap_slam') {
+      const destX = this.hall
+        ? Math.max(this.hall.bounds.minX, Math.min(this.hall.bounds.maxX, targetX))
+        : targetX;
+      const destZ = this.hall
+        ? Math.max(this.hall.bounds.minZ, Math.min(this.hall.bounds.maxZ, targetZ))
+        : targetZ;
+      attacker.pos.set(destX, this.getGroundY(destX, destZ) + 0.05, destZ);
+      attacker.container.position.copy(attacker.pos);
+      const r = ability.radius ?? 3.0;
+      this.sound.playExplosion();
+      this.skillVfx.spawnEventVfx({
+        type: 'vfx_pounce',
+        x: destX,
+        z: destZ,
+        radius: r,
+        color: 0xef4444,
+      });
+      this.spawnFloatingText(attacker.pos, `💥 ${ability.name}!`, 'status');
+      this.applyMonsterAoE(attackerCt, destX, destZ, r, baseDmg, dmgType, ability.statusEffect);
+      return;
+    }
+
+    if (ability.kind === 'whirlwind_cleave' || ability.kind === 'wraith_terror') {
+      const r = ability.radius ?? 3.6;
+      const isWraith = ability.kind === 'wraith_terror';
+      if (isWraith) this.sound.playSkill('arcane_blink');
+      else this.sound.playSlash();
+      this.skillVfx.spawnEventVfx({
+        type: isWraith ? 'vfx_horror' : 'vfx_whirlwind',
+        x: attacker.pos.x,
+        z: attacker.pos.z,
+        radius: r,
+        color: ability.telegraphColor ?? (isWraith ? 0xa855f7 : 0xf43f5e),
+      });
+      this.spawnFloatingText(attacker.pos, ability.name, 'status');
+      this.applyMonsterAoE(
+        attackerCt,
+        attacker.pos.x,
+        attacker.pos.z,
+        r,
+        baseDmg,
+        dmgType,
+        ability.statusEffect
+      );
+      return;
+    }
+
+    const chosenTarget =
+      friendlies.find((f) => f.id === castTargetId && f.alive) ??
+      friendlies.find((f) => f.alive) ??
+      null;
+    if (!chosenTarget) return;
+
+    if (
+      ability.kind === 'poison_bolt' ||
+      ability.kind === 'frost_bolt' ||
+      ability.kind === 'piercing_shot'
+    ) {
+      const pKind =
+        ability.kind === 'poison_bolt'
+          ? 'poison'
+          : ability.kind === 'frost_bolt'
+            ? 'frost'
+            : 'arrow';
+      this.spawnEnemyProjectile(attacker, chosenTarget, baseDmg, dmgType, pKind, ability.statusEffect);
+      return;
+    }
+
+    // Melee bursts (`quick_flurry`, `shield_bash`)
+    this.sound.playSlash();
+    if (chosenTarget.kind === 'hero') {
+      this.legacy.applyEnemyAttackToHero(attackerCt, baseDmg, dmgType, ability.statusEffect);
+      attacker.syncFromCombatTarget(attackerCt, this.heroPos);
+    } else {
+      this.legacy.applyEnemyAttackToCompanion(attackerCt, chosenTarget.id, baseDmg, dmgType);
+    }
+    this.flushLegacyEvents();
+  }
+
+  private applyMonsterAoE(
+    attackerCt: CombatActorTarget,
+    cx: number,
+    cz: number,
+    radius: number,
+    damage: number,
+    damageType: LegacyDamageType,
+    debuff?: MonsterAbilityDef['statusEffect']
+  ): void {
+    if (Math.hypot(this.heroPos.x - cx, this.heroPos.z - cz) <= radius) {
+      this.legacy.applyEnemyAttackToHero(attackerCt, damage, damageType, debuff);
+    }
+    for (const comp of this.legacy.companions) {
+      if (!comp.alive) continue;
+      if (Math.hypot(comp.x - cx, comp.z - cz) <= radius) {
+        this.legacy.applyEnemyAttackToCompanion(attackerCt, comp.id, damage, damageType);
+      }
+    }
+    this.flushLegacyEvents();
+  }
+
+  private handleMonsterPassiveAura(attacker: SparringDummy, ability: MonsterAbilityDef): void {
+    const r = ability.radius ?? 3.0;
+    const dmg = Math.round(attacker.archetype.attackDamage * (ability.damageMult ?? 0.4));
+    const nearHero = Math.hypot(this.heroPos.x - attacker.pos.x, this.heroPos.z - attacker.pos.z) <= r;
+    const nearComp = this.legacy.companions.some(
+      (c) => c.alive && Math.hypot(c.x - attacker.pos.x, c.z - attacker.pos.z) <= r
+    );
+    if (!nearHero && !nearComp) return;
+    this.skillVfx.spawnEventVfx({
+      type: 'vfx_shockwave',
+      x: attacker.pos.x,
+      z: attacker.pos.z,
+      radius: r,
+      color: 0xf97316,
+    });
+    this.applyMonsterAoE(attacker.toCombatTarget(), attacker.pos.x, attacker.pos.z, r, dmg, 'fire');
   }
 
   // =========================================================================
@@ -1781,7 +2060,7 @@ export class ShowcaseEngine {
       this.hero.setEtherealVisual(heroEthereal);
       this.heroAura.update(rawDt, this.legacy.heroStatuses);
 
-      const aggroEnabled = this.arenaMode === 'combat_pack';
+      const aggroEnabled = this.arenaMode !== 'dummies';
       const tornadoes = this.legacy.groundZones.filter((gz) => gz.kind === 'tornado');
       const friendlies = this.legacy.getFriendlyCombatTargets(this.heroPos.x, this.heroPos.z);
 
@@ -1801,6 +2080,7 @@ export class ShowcaseEngine {
       for (const n of this.npcs) {
         n.update(rawDt, this.heroPos, this.hero.globalTimeScale);
       }
+      const activeMonsterTelegraphs: MonsterTelegraphSnapshot[] = [];
       for (const d of this.dummies) {
         const inTornado =
           d.state === 'alive' &&
@@ -1817,9 +2097,9 @@ export class ShowcaseEngine {
           dynamicObstacles,
           friendlies,
           allDummies: this.dummies,
-          onAttackFriendly: (target, rawDmg, dmgType, isProjectile, attacker) => {
+          onAttackFriendly: (target, rawDmg, dmgType, isProjectile, attacker, pKind) => {
             if (isProjectile) {
-              this.spawnEnemyProjectile(attacker, target, rawDmg, dmgType);
+              this.spawnEnemyProjectile(attacker, target, rawDmg, dmgType, pKind ?? 'shadow');
             } else if (target.kind === 'hero') {
               const attackerTarget = d.toCombatTarget();
               this.legacy.applyEnemyAttackToHero(attackerTarget, rawDmg, dmgType);
@@ -1846,7 +2126,19 @@ export class ShowcaseEngine {
               this.flushLegacyEvents();
             }
           },
+          onMonsterAbilityComplete: (attacker, ab, cTargetId, tx, tz) => {
+            this.handleMonsterAbilityComplete(attacker, ab, cTargetId, tx, tz);
+          },
+          onMonsterCastInterrupted: (attacker, reason) => {
+            this.sound.playHit(true);
+            this.spawnFloatingText(attacker.pos, `⚡ ${reason}`, 'loot');
+          },
+          onPassiveAuraPulse: (attacker, ab) => {
+            this.handleMonsterPassiveAura(attacker, ab);
+          },
         });
+        const mtg = d.getActiveTelegraph();
+        if (mtg) activeMonsterTelegraphs.push(mtg);
       }
 
       // Solid physical volume & obstacle collision resolution for Hero + NPCs + Enemies + All Companions!
@@ -1854,6 +2146,7 @@ export class ShowcaseEngine {
 
       this.skillVfx.syncGroundZones(this.legacy.groundZones, rawDt);
       this.skillVfx.syncPendingImpacts(this.legacy.pendingImpacts, scaledDt);
+      this.skillVfx.syncMonsterTelegraphs(activeMonsterTelegraphs, rawDt);
       this.skillVfx.syncCorpses(this.legacy.corpses, rawDt);
     }
 
@@ -2282,7 +2575,12 @@ export class ShowcaseEngine {
             if (attacker) {
               const attackerCt = attacker.toCombatTarget();
               if (ep.targetKind === 'hero') {
-                this.legacy.applyEnemyAttackToHero(attackerCt, ep.rawDamage, ep.damageType);
+                this.legacy.applyEnemyAttackToHero(
+                  attackerCt,
+                  ep.rawDamage,
+                  ep.damageType,
+                  ep.extraDebuff
+                );
                 attacker.syncFromCombatTarget(attackerCt, this.heroPos);
               } else {
                 this.legacy.applyEnemyAttackToCompanion(
@@ -2352,6 +2650,8 @@ export class ShowcaseEngine {
         selectedHud = {
           kind: 'enemy',
           id: d.id,
+          archetypeId: d.archetypeId,
+          tier: d.tier,
           name: d.name,
           hp: d.hp,
           maxHp: d.maxHp,
@@ -2361,6 +2661,8 @@ export class ShowcaseEngine {
           inRange: distance <= atkRange,
           isHeroMoving: isMoving,
           statuses: d.statuses.map((s) => ({ ...s })),
+          affinities: { ...d.archetype.affinities },
+          activeCast: d.activeCast ? { ...d.activeCast } : null,
           aggroTargetName: d.aggroTargetName,
         };
       }
@@ -2471,6 +2773,8 @@ export class ShowcaseEngine {
       currentDistrict: this.currentDistrict,
       districts: this.hall?.districts ?? [],
       doorCount: this.hall?.doorHooks.length ?? 0,
+      bestiaryKills: { ...this.bestiaryKills },
+      activeEncounterLabel: this.activeEncounterLabel,
     });
   }
 

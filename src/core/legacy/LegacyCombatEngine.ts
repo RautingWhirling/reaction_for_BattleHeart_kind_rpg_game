@@ -1,4 +1,5 @@
 import { computeAvoidanceDirection, type DynamicObstacleCircle } from '../navigation/steering';
+import { getAffinityMultiplier } from '../bestiary/monsterAbilityLogic';
 import { EQUIPMENT_BY_ID, EQUIPMENT_CATALOG } from './equipmentCatalog';
 import {
   checkWeaponRequirement,
@@ -3618,8 +3619,28 @@ export class LegacyCombatEngine {
       /** Optional threat multiplier (e.g., Mummy 2.2x, Wolf 1.5x, Hero tanking 1.6x) */
       threatMult?: number;
     }
-  ): { damage: number; isCrit: boolean; killed: boolean } {
+  ): { damage: number; isCrit: boolean; killed: boolean; dodged?: boolean } {
     if (!target.alive) return { damage: 0, isCrit: false, killed: false };
+
+    // Spectral / agile monster dodge against direct physical hits (e.g. Crypt Wraith 24% dodge!)
+    if (
+      opts.damageType === 'physical' &&
+      !opts.isDot &&
+      !opts.isSpell &&
+      !opts.forceCrit &&
+      target.dodgeChance &&
+      target.dodgeChance > 0 &&
+      !isActorHardCC(target.statuses) &&
+      this.rng() < target.dodgeChance
+    ) {
+      this.emit({
+        type: 'status',
+        x: target.x,
+        z: target.z,
+        text: '虚体闪避!',
+      });
+      return { damage: 0, isCrit: false, killed: false, dodged: true };
+    }
 
     let mult = 1.0;
     if (opts.isWeaponAttack) {
@@ -3646,6 +3667,10 @@ export class LegacyCombatEngine {
     mult *= this.stats.allDamageMult;
     if (!opts.isDot && hasActorDot(target.statuses)) mult *= this.stats.vsDotDmgMult;
     if (!opts.isDot && isActorHardCC(target.statuses)) mult *= this.stats.vsCcDmgMult;
+
+    // Bestiary elemental/school affinity multiplier (e.g. Goblins 1.35x Ice, Undead 1.45x Holy / 0.5x Poison!)
+    const affinityMult = getAffinityMultiplier(target.affinities, opts.damageType);
+    mult *= affinityMult;
 
     const sunder = target.statuses.find((s) => s.type === 'sunder');
     if (sunder) mult *= 1 + sunder.stacks * 0.02;
@@ -3686,6 +3711,13 @@ export class LegacyCombatEngine {
     const finalDmg = Math.max(1, Math.round(amount));
     target.hp = Math.max(0, target.hp - finalDmg);
     const killed = target.hp <= 0;
+
+    // Clear affinity feedback for direct non-DoT strikes when exploiting weakness or hitting resistance!
+    if (!opts.isDot && affinityMult >= 1.2) {
+      this.emit({ type: 'status', x: target.x, z: target.z, text: '弱点克制!' });
+    } else if (!opts.isDot && affinityMult <= 0.72) {
+      this.emit({ type: 'status', x: target.x, z: target.z, text: '抗性减伤' });
+    }
 
     // Accumulate threat on enemy for Hero OR Companion so aggro transfers dynamically!
     if (!killed && finalDmg > 0) {
@@ -4085,7 +4117,14 @@ export class LegacyCombatEngine {
   public applyEnemyAttackToHero(
     attacker: CombatActorTarget,
     rawDamage: number,
-    damageType: LegacyDamageType
+    damageType: LegacyDamageType,
+    extraDebuff?: {
+      type: LegacyStatusType;
+      name: string;
+      duration: number;
+      tickDamage?: number;
+      tickDamageType?: LegacyDamageType;
+    }
   ): { hpDamage: number; absorbed: boolean; dodged: boolean } {
     if (
       hasLegacyStatus(this.heroStatuses, 'last_stand') ||
@@ -4262,6 +4301,26 @@ export class LegacyCombatEngine {
       value: finalDmg,
       damageType,
     });
+    if (extraDebuff && this.hp > 0) {
+      const scaledDur = extraDebuff.duration * this.stats.debuffDurationMult;
+      this.applyStatusToHero({
+        type: extraDebuff.type,
+        name: extraDebuff.name,
+        duration: scaledDur,
+        maxStacks: 1,
+        isDebuff: true,
+        isDot: Boolean(extraDebuff.tickDamage),
+        tickInterval: extraDebuff.tickDamage ? 1.0 : undefined,
+        tickDamage: extraDebuff.tickDamage,
+        tickDamageType: extraDebuff.tickDamageType ?? damageType,
+      });
+      this.emit({
+        type: 'status',
+        x: this.lastHeroX,
+        z: this.lastHeroZ,
+        text: `受到 ${extraDebuff.name}!`,
+      });
+    }
     return { hpDamage: finalDmg, absorbed: false, dodged: false };
   }
 

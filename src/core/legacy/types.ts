@@ -442,6 +442,7 @@ export interface FriendlyCombatTarget {
 export interface CombatActorTarget {
   id: string;
   name: string;
+  archetypeId?: string;
   creatureType?: CreatureType;
   isBoss?: boolean;
   x: number;
@@ -451,6 +452,10 @@ export interface CombatActorTarget {
   alive: boolean;
   statuses: LegacyStatusEffect[];
   pickpocketed?: boolean;
+  /** Elemental / damage-school intake multipliers from Bestiary (>1.0 = weakness, <1.0 = resistance) */
+  affinities?: Partial<Record<LegacyDamageType, number>>;
+  /** Natural physical dodge chance (e.g. Crypt Wraith 0.24) */
+  dodgeChance?: number;
   /** Per-friendly-actor threat table enabling aggro transfer to summons/future followers */
   threatTable?: Record<string, number>;
   /** Current aggro target ID ('hero' or companion.id) */

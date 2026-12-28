@@ -1,5 +1,6 @@
 import {
   Backpack,
+  BookMarked,
   BookOpen,
   Camera,
   ChevronDown,
@@ -21,7 +22,9 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ARENA_ENCOUNTER_PRESETS } from './core/bestiary/monsterCatalog';
 import { LEGACY_SKILLS_BY_ID } from './core/legacy/skillCatalog';
+import type { LegacyDamageType } from './core/legacy/types';
 import {
   HERO_LIST,
   type HeroId,
@@ -31,10 +34,12 @@ import {
 } from './showcase/AssetCatalog';
 import type { BuildingDoorHook, CityDistrictDef } from './showcase/GrandCityBuilder';
 import {
+  type ArenaMode,
   ShowcaseEngine,
   type ShowcaseFloatingText,
   type ShowcaseUiState,
 } from './showcase/ShowcaseEngine';
+import { LegacyBestiaryModal } from './ui/LegacyBestiaryModal';
 import { LegacyEquipmentModal } from './ui/LegacyEquipmentModal';
 import { LegacySkillBookModal } from './ui/LegacySkillBookModal';
 import { LegacySkillIcon } from './ui/LegacySkillIcon';
@@ -75,7 +80,9 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuTab, setMenuTab] = useState<'world' | 'wardrobe' | 'settings'>('world');
   const [mapMenuOpen, setMapMenuOpen] = useState(false);
-  const [activeModal, setActiveModal] = useState<null | 'skills' | 'stats' | 'equipment'>(null);
+  const [activeModal, setActiveModal] = useState<
+    null | 'skills' | 'stats' | 'equipment' | 'bestiary'
+  >(null);
   const [dialogue, setDialogue] = useState<DialogueState | null>(null);
   const [dialogueReply, setDialogueReply] = useState<string | null>(null);
   const [activeDoor, setActiveDoor] = useState<DoorGatewayState | null>(null);
@@ -166,6 +173,10 @@ export function App() {
         setDialogue(null);
         setMapMenuOpen(false);
         setActiveModal((prev) => (prev === 'equipment' ? null : 'equipment'));
+      } else if (e.code === 'KeyB') {
+        setDialogue(null);
+        setMapMenuOpen(false);
+        setActiveModal((prev) => (prev === 'bestiary' ? null : 'bestiary'));
       } else if (e.code === 'KeyM') {
         setMapMenuOpen((v) => !v);
       } else if (e.code === 'Escape') {
@@ -360,7 +371,7 @@ export function App() {
               )}
             </div>
 
-            {/* Top-Right: Just 4 Clean Core Buttons! */}
+            {/* Top-Right: Clean Core RPG Buttons (Skills / Bestiary / Gear / Character / Menu) */}
             <div className="pointer-events-auto flex items-center gap-1.5">
               <button
                 onClick={() => setActiveModal('skills')}
@@ -368,6 +379,14 @@ export function App() {
               >
                 <BookOpen className="h-3.5 w-3.5 text-purple-300" />
                 技能 (K)
+              </button>
+
+              <button
+                onClick={() => setActiveModal('bestiary')}
+                className="flex items-center gap-1 rounded-xl border border-emerald-500/50 bg-slate-950/80 px-2.5 py-1.5 text-xs font-bold text-emerald-200 shadow-lg backdrop-blur-md hover:border-emerald-400 cursor-pointer"
+              >
+                <BookMarked className="h-3.5 w-3.5 text-emerald-300" />
+                图鉴 (B)
               </button>
 
               <button
@@ -440,10 +459,15 @@ export function App() {
               {ui.selected.kind === 'enemy' ? (
                 <>
                   <Crosshair className="h-4 w-4 shrink-0 text-rose-400" />
-                  <div className="w-60">
+                  <div className="w-64">
                     <div className="flex items-center justify-between text-xs">
                       <span className="flex items-center gap-1.5 font-bold text-rose-200">
                         <span>{ui.selected.name}</span>
+                        {ui.selected.tier === 'elite' && (
+                          <span className="rounded bg-amber-500/25 px-1 py-0.5 text-[9px] font-extrabold text-amber-200">
+                            精英
+                          </span>
+                        )}
                         {ui.selected.aggroTargetName && (
                           <span className="rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200">
                             仇恨：{ui.selected.aggroTargetName}
@@ -465,6 +489,65 @@ export function App() {
                         }}
                       />
                     </div>
+                    {/* Live Interruptible Monster Cast Bar */}
+                    {ui.selected.activeCast && (
+                      <div className="mt-1.5 rounded-lg border border-amber-400/60 bg-amber-950/60 px-2 py-1">
+                        <div className="flex items-center justify-between text-[10px] font-bold text-amber-200">
+                          <span>⚠ 正在施法：{ui.selected.activeCast.abilityName}</span>
+                          <span className="font-mono">
+                            {Math.max(
+                              0,
+                              ui.selected.activeCast.totalCastTime - ui.selected.activeCast.elapsed
+                            ).toFixed(1)}
+                            s
+                          </span>
+                        </div>
+                        <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+                          <div
+                            className="h-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-75"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                (ui.selected.activeCast.elapsed /
+                                  Math.max(0.05, ui.selected.activeCast.totalCastTime)) *
+                                  100
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {/* Elemental Weakness / Resistance Hints */}
+                    {Object.keys(ui.selected.affinities).length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {(
+                          Object.entries(ui.selected.affinities) as Array<[LegacyDamageType, number]>
+                        ).map(([sch, mult]) => {
+                          const nameMap: Record<LegacyDamageType, string> = {
+                            physical: '物',
+                            fire: '火',
+                            ice: '冰',
+                            lightning: '雷',
+                            holy: '圣',
+                            unholy: '暗',
+                            poison: '毒',
+                          };
+                          const weak = mult > 1.05;
+                          return (
+                            <span
+                              key={sch}
+                              className={`rounded px-1 py-0.5 text-[9px] font-bold ${
+                                weak
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-slate-800 text-slate-400'
+                              }`}
+                            >
+                              {weak ? `弱${nameMap[sch]}` : `抗${nameMap[sch]}`}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                     <div className="mt-1 flex items-center justify-between text-[10px]">
                       <span className="font-mono text-slate-400">
                         {ui.selected.distance.toFixed(1)}m / 射程 {ui.selected.requiredRange.toFixed(1)}m
@@ -605,40 +688,49 @@ export function App() {
                   <>
                     <div>
                       <h3 className="mb-2 text-xs font-bold text-rose-300">
-                        勇士工会 · 演武场实战模式
+                        勇士工会 · 演武场生态编队
                       </h3>
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-1 gap-1.5">
+                        {ARENA_ENCOUNTER_PRESETS.map((enc) => (
+                          <button
+                            key={enc.id}
+                            onClick={() => void engineRef.current?.spawnArenaEnemies(enc.id as ArenaMode)}
+                            className={`flex items-center justify-between rounded-xl border px-2.5 py-2 text-left text-xs font-bold transition cursor-pointer ${
+                              ui.arenaMode === enc.id
+                                ? 'border-rose-400 bg-rose-600/25 text-rose-100'
+                                : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-600'
+                            }`}
+                          >
+                            <span className="flex items-center gap-1.5">
+                              <Swords className="h-3.5 w-3.5 text-amber-400" />
+                              {enc.name}
+                            </span>
+                            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-amber-200">
+                              {enc.badge}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                      <div className="mt-2 grid grid-cols-2 gap-1.5">
                         <button
-                          onClick={() => void engineRef.current?.spawnArenaEnemies('dummies')}
-                          className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition cursor-pointer ${
-                            ui.arenaMode === 'dummies'
-                              ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                              : 'border-slate-800 bg-slate-900 text-slate-300'
-                          }`}
+                          onClick={() => {
+                            engineRef.current?.teleportToDistrict('jorrvaskr');
+                            setMenuOpen(false);
+                          }}
+                          className="rounded-xl border border-amber-400/40 bg-amber-500/15 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25 cursor-pointer"
                         >
-                          双人木桩
+                          传送演武场
                         </button>
                         <button
-                          onClick={() => void engineRef.current?.spawnArenaEnemies('combat_pack')}
-                          className={`flex items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition cursor-pointer ${
-                            ui.arenaMode === 'combat_pack'
-                              ? 'border-rose-400 bg-rose-600/30 text-rose-100'
-                              : 'border-slate-800 bg-slate-900 text-slate-300'
-                          }`}
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setActiveModal('bestiary');
+                          }}
+                          className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 cursor-pointer"
                         >
-                          <Swords className="h-3.5 w-3.5" />
-                          群怪实战 (5敌)
+                          打开怪兽图鉴 (B)
                         </button>
                       </div>
-                      <button
-                        onClick={() => {
-                          engineRef.current?.teleportToDistrict('jorrvaskr');
-                          setMenuOpen(false);
-                        }}
-                        className="mt-2 w-full rounded-xl border border-amber-400/40 bg-amber-500/15 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25 cursor-pointer"
-                      >
-                        传送至勇士工会演武场
-                      </button>
                     </div>
 
                     <div>
@@ -1149,6 +1241,19 @@ export function App() {
               }
               onUnlockAll={() => engineRef.current?.unlockAllReadySkills()}
               onOpenStats={() => setActiveModal('stats')}
+              onClose={() => setActiveModal(null)}
+            />
+          )}
+
+          {activeModal === 'bestiary' && (
+            <LegacyBestiaryModal
+              bestiaryKills={ui.bestiaryKills}
+              activeEncounterLabel={ui.activeEncounterLabel}
+              onSpawnMonster={(id, count) => void engineRef.current?.spawnBestiaryMonster(id, count)}
+              onLaunchEncounter={(mode) => {
+                void engineRef.current?.spawnArenaEnemies(mode);
+                engineRef.current?.teleportToDistrict('jorrvaskr');
+              }}
               onClose={() => setActiveModal(null)}
             />
           )}

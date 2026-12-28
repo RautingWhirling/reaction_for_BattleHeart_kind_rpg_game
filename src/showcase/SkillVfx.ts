@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { MonsterTelegraphSnapshot } from '../core/bestiary/types';
 import type {
   CorpseEntity,
   GroundZoneEntity,
@@ -40,6 +41,10 @@ export class SkillVfxManager {
   private activeFx: TimedFx[] = [];
   private zones = new Map<string, ZoneVisual>();
   private telegraphs = new Map<string, TelegraphVisual>();
+  private monsterTelegraphs = new Map<
+    string,
+    { group: THREE.Group; ring: THREE.Mesh; fill: THREE.Mesh }
+  >();
   private corpses = new Map<string, { group: THREE.Group; wisp: THREE.Mesh; ring: THREE.Mesh }>();
   private bannerTemplate: THREE.Object3D | null = null;
 
@@ -1322,6 +1327,67 @@ export class SkillVfxManager {
     });
   }
 
+  /**
+   * Renders live expanding red/violet ground danger warning circles while monsters wind up AoE skills
+   * (e.g. Goblin Brute Leap Slam, Skeleton Brute Whirlwind, Crypt Wraith Howl)!
+   */
+  public syncMonsterTelegraphs(telegraphs: MonsterTelegraphSnapshot[], dt: number): void {
+    const activeIds = new Set(telegraphs.map((t) => t.id));
+    for (const [id, vis] of this.monsterTelegraphs) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(vis.group);
+        this.disposeObject(vis.group);
+        this.monsterTelegraphs.delete(id);
+      }
+    }
+
+    for (const tg of telegraphs) {
+      let vis = this.monsterTelegraphs.get(tg.id);
+      if (!vis) {
+        const grp = new THREE.Group();
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.88, 1.0, 40),
+          new THREE.MeshBasicMaterial({
+            color: tg.color,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.92,
+            depthWrite: false,
+          })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.16;
+
+        const fill = new THREE.Mesh(
+          new THREE.CircleGeometry(1.0, 36),
+          new THREE.MeshBasicMaterial({
+            color: tg.color,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.3,
+            depthWrite: false,
+          })
+        );
+        fill.rotation.x = -Math.PI / 2;
+        fill.position.y = 0.14;
+
+        grp.add(ring, fill);
+        this.scene.add(grp);
+        vis = { group: grp, ring, fill };
+        this.monsterTelegraphs.set(tg.id, vis);
+      }
+
+      const gy = this.getHeightAt(tg.x, tg.z);
+      vis.group.position.set(tg.x, gy, tg.z);
+      vis.ring.scale.setScalar(tg.radius);
+      vis.ring.rotation.z += dt * 1.4;
+      const fillScale = Math.max(0.08, tg.radius * Math.min(1, tg.progress));
+      vis.fill.scale.setScalar(fillScale);
+      const fm = vis.fill.material as THREE.MeshBasicMaterial;
+      fm.opacity = 0.18 + Math.min(1, tg.progress) * 0.34;
+    }
+  }
+
   public dispose(): void {
     for (const fx of this.activeFx) {
       this.scene.remove(fx.obj);
@@ -1338,6 +1404,11 @@ export class SkillVfxManager {
       this.disposeObject(vis.group);
     }
     this.telegraphs.clear();
+    for (const vis of this.monsterTelegraphs.values()) {
+      this.scene.remove(vis.group);
+      this.disposeObject(vis.group);
+    }
+    this.monsterTelegraphs.clear();
     for (const vis of this.corpses.values()) {
       this.scene.remove(vis.group);
       this.disposeObject(vis.group);
