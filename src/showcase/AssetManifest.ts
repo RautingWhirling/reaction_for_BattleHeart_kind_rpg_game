@@ -7,15 +7,16 @@ import * as THREE from 'three';
  */
 export const STYLIZED_ASSETS = {
   heroes: {
-    knightKing: '/assets/stylized/heroes/Knight_King.glb',
-    hoodedAdventurer: '/assets/stylized/heroes/Hooded_Adventurer.glb',
-    witchMage: '/assets/stylized/heroes/Witch_Mage.glb',
-    adventurerMale: '/assets/stylized/heroes/Adventurer_Male.glb',
-    adventurerFemale: '/assets/stylized/heroes/Adventurer_Female.glb',
+    fantasyHero: '/assets/stylized/heroes/Fantasy_Hero.glb',
     archmageWizard: '/assets/stylized/heroes/Archmage_Wizard.glb',
+    helmet1: '/assets/stylized/heroes/Helmet1.glb',
+    helmet2: '/assets/stylized/heroes/Helmet2.glb',
+    helmet3: '/assets/stylized/heroes/Helmet3.glb',
+    shoulderPads: '/assets/stylized/heroes/ShoulderPads.glb',
   },
   monsters: {
-    goblinOrc: '/assets/stylized/monsters/Goblin_Orc.glb',
+    goblinRaider: '/assets/stylized/monsters/Goblin_Raider.glb',
+    warBoar: '/assets/stylized/monsters/War_Boar.glb',
     skeleton: '/assets/stylized/monsters/Skeleton.glb',
     zombie: '/assets/stylized/monsters/Zombie.glb',
     ghost: '/assets/stylized/monsters/Ghost.glb',
@@ -111,8 +112,30 @@ export function inferWeaponSpec(assetUrl: string): NormalizedWeaponSpec {
 export function findHandBone(root: THREE.Object3D, side: 'right' | 'left'): THREE.Object3D | null {
   const candidates =
     side === 'right'
-      ? ['Middle1.R', 'Wrist.R', 'Weapon.R', 'Hand.R', 'RightHand', 'handslot.r', 'LowerArm.R']
-      : ['Middle1.L', 'Wrist.L', 'Weapon.L', 'Hand.L', 'LeftHand', 'handslot.l', 'LowerArm.L'];
+      ? [
+          'Fist1.R',
+          'Fist.R',
+          'R_Hand',
+          'Weapon.R',
+          'Middle1.R',
+          'Wrist.R',
+          'Hand.R',
+          'RightHand',
+          'handslot.r',
+          'LowerArm.R',
+        ]
+      : [
+          'Fist1.L',
+          'Fist.L',
+          'L_Hand',
+          'Weapon.L',
+          'Middle1.L',
+          'Wrist.L',
+          'Hand.L',
+          'LeftHand',
+          'handslot.l',
+          'LowerArm.L',
+        ];
 
   for (const name of candidates) {
     const exact = root.getObjectByName(name);
@@ -246,10 +269,20 @@ export function mountNormalizedWeaponToHand(
 
   holder.add(weaponObj);
 
-  // Align holder to match Quaternius `Middle1.R` / `Middle1.L` native grip axes
-  // (empirically verified from `Hooded_Adventurer.glb :: Sword` & `Skeleton.glb :: Weapon_Dagger`!)
+  // Align holder to match either Mixamo/Tripo `R_Hand`/`L_Hand` OR Quaternius `Middle1.R`/`Fist1.R` grip axes!
+  const isTripoHand = handBone.name === 'R_Hand' || handBone.name === 'L_Hand';
   const dir = side === 'right' ? -1 : 1;
-  if (spec.gripStyle === 'shield') {
+  if (isTripoHand) {
+    if (spec.gripStyle === 'bow') {
+      holder.rotation.set(0, Math.PI * 0.5, 0);
+    } else if (spec.gripStyle === 'staff') {
+      holder.rotation.set(Math.PI * 0.36, 0, 0);
+    } else if (spec.gripStyle === 'dagger') {
+      holder.rotation.set(Math.PI * 0.52, 0, dir * 0.18);
+    } else {
+      holder.rotation.set(Math.PI * 0.45, 0, dir * 0.15);
+    }
+  } else if (spec.gripStyle === 'shield') {
     holder.rotation.set(0.1, side === 'left' ? Math.PI * 0.5 : -Math.PI * 0.5, 0);
     holder.position.set(side === 'left' ? 0.08 / avgBoneScale : -0.08 / avgBoneScale, 0, 0.06 / avgBoneScale);
   } else if (spec.gripStyle === 'bow') {
@@ -261,6 +294,102 @@ export function mountNormalizedWeaponToHand(
   }
 
   handBone.add(holder);
+  return holder;
+}
+
+/**
+ * Recolors named material slots on `Fantasy_Hero.glb` (Hair, Shirt, UnderShirt, Pants, Detail, Boots, Skin)
+ * so every Hero class and Whiterun NPC wears a bespoke medieval outfit in one unified art style!
+ */
+export type FantasyHeroPalette = Partial<
+  Record<'Hair' | 'Shirt' | 'UnderShirt' | 'Pants' | 'Detail' | 'Boots' | 'Skin', number>
+>;
+
+export function applyFantasyHeroPalette(root: THREE.Object3D, palette?: FantasyHeroPalette): void {
+  if (!palette) return;
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      const std = m as THREE.MeshStandardMaterial;
+      if (!std.isMeshStandardMaterial) continue;
+      const key = std.name as keyof FantasyHeroPalette;
+      const hex = palette[key];
+      if (hex !== undefined) {
+        std.color.setHex(hex);
+        std.needsUpdate = true;
+      }
+    }
+  });
+}
+
+/**
+ * Mounts a Quaternius sculpted Helmet (`Helmet1/2/3.glb`) or `ShoulderPads.glb` onto a character
+ * `Head` or `Torso` bone, automatically compensating for the bone's world scale (e.g. 100x armatures!).
+ */
+export function mountArmorPieceToBone(
+  bone: THREE.Object3D,
+  armorObj: THREE.Object3D,
+  opts: {
+    targetWidthMeters: number;
+    offsetMeters?: [number, number, number];
+    rotEuler?: [number, number, number];
+    tintHex?: number;
+  }
+): THREE.Group {
+  const holder = new THREE.Group();
+  armorObj.position.set(0, 0, 0);
+  armorObj.rotation.set(0, 0, 0);
+  armorObj.scale.setScalar(1);
+  armorObj.updateMatrixWorld(true);
+
+  const rawBox = new THREE.Box3().setFromObject(armorObj);
+  const rawSize = new THREE.Vector3();
+  const rawCenter = new THREE.Vector3();
+  rawBox.getSize(rawSize);
+  rawBox.getCenter(rawCenter);
+  const rawSpan = Math.max(rawSize.x, 0.01);
+
+  bone.updateWorldMatrix(true, false);
+  const boneWorldScale = new THREE.Vector3();
+  bone.getWorldScale(boneWorldScale);
+  const avgBoneScale = Math.max(0.0001, (boneWorldScale.x + boneWorldScale.y + boneWorldScale.z) / 3);
+
+  const localScale = opts.targetWidthMeters / (rawSpan * avgBoneScale);
+  armorObj.scale.setScalar(localScale);
+  armorObj.position.set(
+    -rawCenter.x * localScale,
+    -rawCenter.y * localScale,
+    -rawCenter.z * localScale
+  );
+
+  if (opts.tintHex !== undefined) {
+    const tint = new THREE.Color(opts.tintHex);
+    armorObj.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.material) return;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mm of mats) {
+        if ((mm as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+          (mm as THREE.MeshStandardMaterial).color.multiply(tint);
+        }
+      }
+    });
+  }
+
+  holder.add(armorObj);
+  if (opts.offsetMeters) {
+    holder.position.set(
+      opts.offsetMeters[0] / avgBoneScale,
+      opts.offsetMeters[1] / avgBoneScale,
+      opts.offsetMeters[2] / avgBoneScale
+    );
+  }
+  if (opts.rotEuler) {
+    holder.rotation.set(opts.rotEuler[0], opts.rotEuler[1], opts.rotEuler[2]);
+  }
+  bone.add(holder);
   return holder;
 }
 
@@ -302,14 +431,14 @@ export function resolveStylizedAction(
 
   // Death
   if (req.includes('death') || req.includes('die')) {
-    return findByPatterns(['death', 'die']);
+    return findByPatterns(['death', 'die', 'hurt']);
   }
   // Hit reaction
-  if (req.includes('hit') || req.includes('flinch') || req.includes('damage')) {
+  if (req.includes('hit') || req.includes('flinch') || req.includes('damage') || req.includes('hurt')) {
     return findByPatterns(
       req.includes('b') || req.includes('2')
-        ? ['hitrecieve_2', 'recievehit_2', 'hitreact', 'hitrecieve', 'recievehit', 'hit']
-        : ['hitrecieve', 'hitreact', 'recievehit', 'hit']
+        ? ['recievehit_2', 'hitrecieve_2', 'recievehit_attacking', 'hitreact', 'hurt', 'recievehit', 'hitrecieve', 'hit']
+        : ['recievehit', 'hitrecieve', 'hitreact', 'hurt', 'hit']
     );
   }
   // Roll / Dodge / Dash
@@ -318,42 +447,42 @@ export function resolveStylizedAction(
   }
   // Greet / Cheer / Interact
   if (req.includes('cheer') || req.includes('wave')) {
-    return findByPatterns(['wave', 'yes', 'interact', 'idle']);
+    return findByPatterns(['wave', 'pickup', 'yes', 'interact', 'idle']);
   }
   if (req.includes('interact') || req.includes('pickup')) {
-    return findByPatterns(['interact', 'pickup', 'wave', 'idle']);
+    return findByPatterns(['pickup', 'interact', 'wave', 'idle']);
   }
   // Spellcast / Ranged shoot
   if (req.includes('spell') || req.includes('shoot') || req.includes('bow') || req.includes('throw')) {
     return findByPatterns([
       'spell1',
       'spell2',
-      'gun_shoot',
-      'idle_gun_shoot',
       'staff_attack',
+      'dagger_attack',
+      'gun_shoot',
       'weapon',
       'sword_slash',
-      'punch_right',
       'attack',
+      'punch_right',
       'punch',
     ]);
   }
   // Block / Guard
   if (req.includes('block') || req.includes('guard')) {
-    return findByPatterns(['idle_sword', 'idle_attacking', 'duck', 'idle']);
+    return findByPatterns(['attacking_idle', 'idle_weapon', 'idle_sword', 'idle_attacking', 'duck', 'idle']);
   }
   // Unarmed / Kick / Punch
   if (req.includes('kick')) {
-    return findByPatterns(['kick_right', 'kick_left', 'punch_right', 'punch', 'attack']);
+    return findByPatterns(['kick_right', 'kick_left', 'dagger_attack2', 'punch_right', 'punch', 'attack']);
   }
   if (req.includes('punch') || req.includes('unarmed')) {
     if (req.includes('idle')) {
-      return findByPatterns(['idle_neutral', 'idle']);
+      return findByPatterns(['attacking_idle', 'idle_neutral', 'idle']);
     }
     return findByPatterns(
       req.includes('b') || req.includes('left')
-        ? ['punch_left', 'punch_right', 'punch', 'attack']
-        : ['punch_right', 'punch_left', 'punch', 'attack']
+        ? ['punch_left', 'dagger_attack2', 'punch', 'attack']
+        : ['punch_right', 'punch', 'dagger_attack', 'attack']
     );
   }
   // Melee Attack (Sword / Axe / Dagger / Bite / Weapon)
@@ -367,14 +496,24 @@ export function resolveStylizedAction(
     req.includes('whirlwind') ||
     req.includes('bite')
   ) {
-    if (req.includes('stab') || req.includes('dual')) {
-      return findByPatterns(['sword_slash', 'punch_right', 'sword', 'weapon', 'bite', 'attack', 'punch']);
+    if (req.includes('2') || req.includes('stab') || req.includes('dual')) {
+      return findByPatterns([
+        'dagger_attack2',
+        'dagger_attack',
+        'staff_attack',
+        'sword_slash',
+        'sword',
+        'weapon',
+        'attack',
+        'punch',
+      ]);
     }
     return findByPatterns([
+      'dagger_attack',
+      'staff_attack',
       'sword_slash',
       'sword',
       'weapon',
-      'staff_attack',
       'zombiebite',
       'bite',
       'attack',
@@ -385,7 +524,7 @@ export function resolveStylizedAction(
   }
   // Running / Fast movement
   if (req.includes('run') || req.includes('gallop') || req.includes('charge')) {
-    return findByPatterns(['run', 'run_weapon', 'fast_flying', 'zombierun', 'walk']);
+    return findByPatterns(['run_weapon', 'run', 'fast_flying', 'zombierun', 'walk']);
   }
   // Walking
   if (req.includes('walk')) {
@@ -393,10 +532,10 @@ export function resolveStylizedAction(
   }
   // Idle variants
   if (req.includes('2h') || req.includes('combat') || req.includes('sword')) {
-    return findByPatterns(['idle_sword', 'idle_weapon', 'idle_attacking', 'flying_idle', 'zombieidle', 'idle']);
+    return findByPatterns(['attacking_idle', 'idle_weapon', 'idle_attacking', 'idle_sword', 'flying_idle', 'zombieidle', 'idle']);
   }
   if (req.includes('idle') || req.includes('spawn') || req.includes('stand')) {
-    return findByPatterns(['idle', 'idle_neutral', 'flying_idle', 'zombieidle', 'idle_sword']);
+    return findByPatterns(['idle', 'idle_weapon', 'attacking_idle', 'flying_idle', 'zombieidle']);
   }
 
   return findByPatterns([req, 'idle', 'flying_idle', 'zombieidle']) ?? entries[0]?.action ?? null;

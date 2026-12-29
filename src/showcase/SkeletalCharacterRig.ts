@@ -11,8 +11,10 @@ import {
 } from './AssetCatalog';
 import { assetLoader } from './AssetLoader';
 import {
+  applyFantasyHeroPalette,
   findHandBone,
   inferWeaponSpec,
+  mountArmorPieceToBone,
   mountNormalizedWeaponToHand,
   normalizeModelToHeight,
   resolveStylizedAction,
@@ -76,6 +78,8 @@ export class SkeletalCharacterRig {
 
   private attachedRight: THREE.Object3D | null = null;
   private attachedLeft: THREE.Object3D | null = null;
+  private attachedHelmet: THREE.Object3D | null = null;
+  private attachedCape: THREE.Object3D | null = null;
   private flashMeshes: THREE.MeshStandardMaterial[] = [];
   private originalBaseColors = new Map<THREE.MeshStandardMaterial, THREE.Color>();
   private hitFlashTimer = 0;
@@ -119,6 +123,47 @@ export class SkeletalCharacterRig {
     for (const nodeName of def.builtInWeaponNodes) {
       const node = findNodeNormalized(root, nodeName);
       if (node) node.visible = false;
+    }
+
+    // Apply bespoke medieval armor/cloth material palette for cohesive Quaternius Fantasy Heroes
+    applyFantasyHeroPalette(root, def.palette);
+
+    // Mount sculpted Quaternius Helmet (on Head), ShoulderPads & flowing Cape (on Torso)!
+    const headBone = findNodeNormalized(root, 'Head');
+    const torsoBone = findNodeNormalized(root, 'Torso') ?? findNodeNormalized(root, 'Chest');
+    if (headBone && def.helmetGlb) {
+      const helmObj = await assetLoader.instantiateProp(def.helmetGlb, true);
+      if (seq !== this.loadSeq) return;
+      this.attachedHelmet = mountArmorPieceToBone(headBone, helmObj, {
+        targetWidthMeters: 0.64,
+        offsetMeters: [0, 0.34, 0.02],
+        tintHex: def.helmetTint,
+      });
+    }
+    if (torsoBone && def.shoulderPadsGlb) {
+      const padsObj = await assetLoader.instantiateProp(def.shoulderPadsGlb, true);
+      if (seq !== this.loadSeq) return;
+      mountArmorPieceToBone(torsoBone, padsObj, {
+        targetWidthMeters: 0.88,
+        offsetMeters: [0, 0.24, 0.0],
+        tintHex: def.shoulderTint,
+      });
+    }
+    if (torsoBone && def.capeColor !== undefined) {
+      const capeMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.62, 1.05, 0.06),
+        new THREE.MeshStandardMaterial({
+          color: def.capeColor,
+          roughness: 0.82,
+          metalness: 0.06,
+        })
+      );
+      capeMesh.castShadow = true;
+      this.attachedCape = mountArmorPieceToBone(torsoBone, capeMesh, {
+        targetWidthMeters: 0.62,
+        offsetMeters: [0, -0.26, -0.26],
+        rotEuler: [0.16, 0, 0],
+      });
     }
 
     // Collect cloned materials for crisp hit flash, tint & translucent stealth/ethereal visuals
@@ -371,6 +416,12 @@ export class SkeletalCharacterRig {
 
   private applyAccessoryVisibility(): void {
     if (!this.modelRoot) return;
+    if (this.attachedHelmet) {
+      this.attachedHelmet.visible = this.showHelmet;
+    }
+    if (this.attachedCape) {
+      this.attachedCape.visible = this.showCape;
+    }
     const def = HERO_CATALOG[this.heroId];
     if (def.helmetNode) {
       const h = findNodeNormalized(this.modelRoot, def.helmetNode);
@@ -549,6 +600,8 @@ export class SkeletalCharacterRig {
     this.boneRefs = null;
     this.attachedRight = null;
     this.attachedLeft = null;
+    this.attachedHelmet = null;
+    this.attachedCape = null;
     this.activeAction = null;
     this.oneShotState = null;
     this.actions.clear();

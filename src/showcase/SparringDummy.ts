@@ -344,6 +344,14 @@ export class SparringDummy {
           ? 1.78
           : 1.85;
     normalizeModelToHeight(root, baseHeight * (vis?.scale ?? 1.0));
+    // Sculpt sleek nimble goblin scouts vs broad imposing Goblin Brute!
+    if (vis?.rigPreset === 'goblin') {
+      root.scale.x *= 0.84;
+      root.scale.z *= 0.84;
+    } else if (vis?.rigPreset === 'goblin_brute') {
+      root.scale.x *= 1.08;
+      root.scale.z *= 1.06;
+    }
     this.baseModelY = root.position.y + (vis?.floatingHeight ?? 0);
     root.position.y = this.baseModelY;
 
@@ -785,6 +793,17 @@ export class SparringDummy {
     }
 
     if (this.state === 'dead') {
+      // Smooth topple fallback for rigs without a dedicated Death clip (e.g. Goblin_Raider)
+      const hasDeathClip = Array.from(this.actions.keys()).some((k) =>
+        k.toLowerCase().includes('death')
+      );
+      if (!hasDeathClip && this.skeletonRoot) {
+        this.skeletonRoot.rotation.x = THREE.MathUtils.lerp(
+          this.skeletonRoot.rotation.x,
+          -Math.PI * 0.46,
+          Math.min(1, dt * 8)
+        );
+      }
       this.stateTimer -= dt * timeScale;
       if (this.stateTimer <= 0) {
         this.state = 'resurrecting';
@@ -792,6 +811,9 @@ export class SparringDummy {
         this.pickpocketed = false;
         this.pos.copy(this.homePos);
         this.container.position.copy(this.pos);
+        if (this.skeletonRoot) {
+          this.skeletonRoot.rotation.x = 0;
+        }
         const resClip = this.actions.has('Death_C_Skeletons_Resurrect')
           ? 'Death_C_Skeletons_Resurrect'
           : 'Idle';

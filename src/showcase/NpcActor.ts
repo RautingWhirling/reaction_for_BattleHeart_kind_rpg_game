@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { assetLoader } from './AssetLoader';
 import {
+  applyFantasyHeroPalette,
+  type FantasyHeroPalette,
+  findHandBone,
+  inferWeaponSpec,
+  mountArmorPieceToBone,
+  mountNormalizedWeaponToHand,
   normalizeModelToHeight,
   resolveStylizedAction,
   STYLIZED_ASSETS,
@@ -13,7 +19,18 @@ import {
   prepareHeroicProportionsPreMixer,
 } from './HeroicProportions';
 
-export type NpcModelVariant = 'knight' | 'mage' | 'rogue' | 'barbarian' | 'female';
+export type NpcModelVariant =
+  | 'jarl'
+  | 'guard'
+  | 'blacksmith'
+  | 'innkeeper'
+  | 'companion'
+  | 'mage'
+  | 'priestess'
+  | 'knight'
+  | 'rogue'
+  | 'barbarian'
+  | 'female';
 
 export interface NpcConfig {
   id: string;
@@ -26,8 +43,129 @@ export interface NpcConfig {
   initialYaw?: number;
 }
 
+interface NpcLookSpec {
+  modelUrl: string;
+  height: number;
+  palette?: FantasyHeroPalette;
+  bodyTint?: number;
+  helmetGlb?: string;
+  helmetTint?: number;
+  shoulderPadsGlb?: string;
+  shoulderTint?: number;
+  weaponGlb?: string;
+}
+
+const NPC_LOOKS: Record<NpcModelVariant, NpcLookSpec> = {
+  jarl: {
+    modelUrl: STYLIZED_ASSETS.heroes.fantasyHero,
+    height: 1.98,
+    shoulderPadsGlb: STYLIZED_ASSETS.heroes.shoulderPads,
+    shoulderTint: 0xf59e0b,
+    palette: {
+      Hair: 0xe5e7eb,
+      Shirt: 0xb45309,
+      UnderShirt: 0x991b1b,
+      Pants: 0x3b2f2f,
+      Detail: 0xfbbf24,
+      Boots: 0x451a03,
+    },
+  },
+  guard: {
+    modelUrl: STYLIZED_ASSETS.heroes.fantasyHero,
+    height: 1.94,
+    helmetGlb: STYLIZED_ASSETS.heroes.helmet2,
+    helmetTint: 0xcbd5e1,
+    shoulderPadsGlb: STYLIZED_ASSETS.heroes.shoulderPads,
+    shoulderTint: 0x64748b,
+    weaponGlb: STYLIZED_ASSETS.weapons.sword,
+    palette: {
+      Hair: 0x1e293b,
+      Shirt: 0x475569,
+      UnderShirt: 0x0f766e,
+      Pants: 0x334155,
+      Detail: 0xb91c1c,
+      Boots: 0x27272a,
+    },
+  },
+  blacksmith: {
+    modelUrl: STYLIZED_ASSETS.heroes.fantasyHero,
+    height: 1.88,
+    weaponGlb: STYLIZED_ASSETS.weapons.hammerSmall,
+    palette: {
+      Hair: 0x4a2c18,
+      Shirt: 0x5c3a21,
+      UnderShirt: 0xd6cbb8,
+      Pants: 0x3f2e21,
+      Detail: 0xb91c1c,
+      Boots: 0x292524,
+    },
+  },
+  innkeeper: {
+    modelUrl: STYLIZED_ASSETS.heroes.fantasyHero,
+    height: 1.86,
+    palette: {
+      Hair: 0x7c2d12,
+      Shirt: 0x166534,
+      UnderShirt: 0xfef3c7,
+      Pants: 0x451a03,
+      Detail: 0xd97706,
+      Boots: 0x3f2e21,
+    },
+  },
+  companion: {
+    modelUrl: STYLIZED_ASSETS.heroes.fantasyHero,
+    height: 2.04,
+    shoulderPadsGlb: STYLIZED_ASSETS.heroes.shoulderPads,
+    shoulderTint: 0x475569,
+    weaponGlb: STYLIZED_ASSETS.weapons.axeDouble,
+    palette: {
+      Hair: 0xe2e8f0,
+      Shirt: 0x374151,
+      UnderShirt: 0x7f1d1d,
+      Pants: 0x1f2937,
+      Detail: 0x94a3b8,
+      Boots: 0x292524,
+    },
+  },
+  mage: {
+    modelUrl: STYLIZED_ASSETS.heroes.archmageWizard,
+    height: 1.94,
+  },
+  priestess: {
+    modelUrl: STYLIZED_ASSETS.heroes.archmageWizard,
+    height: 1.88,
+    bodyTint: 0xb8f0c8,
+  },
+  knight: {
+    modelUrl: STYLIZED_ASSETS.heroes.fantasyHero,
+    height: 1.96,
+    helmetGlb: STYLIZED_ASSETS.heroes.helmet3,
+    helmetTint: 0xdbeafe,
+    shoulderPadsGlb: STYLIZED_ASSETS.heroes.shoulderPads,
+    shoulderTint: 0x94a3b8,
+    palette: { Shirt: 0x475569, UnderShirt: 0x1e3a8a, Pants: 0x334155, Detail: 0xb91c1c, Boots: 0x27272a },
+  },
+  rogue: {
+    modelUrl: STYLIZED_ASSETS.heroes.fantasyHero,
+    height: 1.9,
+    palette: { Hair: 0x1e293b, Shirt: 0x2e2942, UnderShirt: 0x1e1b2e, Pants: 0x1f2937, Detail: 0x7c3aed },
+  },
+  barbarian: {
+    modelUrl: STYLIZED_ASSETS.heroes.fantasyHero,
+    height: 2.02,
+    shoulderPadsGlb: STYLIZED_ASSETS.heroes.shoulderPads,
+    shoulderTint: 0x78350f,
+    palette: { Hair: 0x7c2d12, Shirt: 0x7c3a21, UnderShirt: 0xc99672, Detail: 0xdc2626 },
+  },
+  female: {
+    modelUrl: STYLIZED_ASSETS.heroes.fantasyHero,
+    height: 1.86,
+    palette: { Hair: 0x7c2d12, Shirt: 0x166534, UnderShirt: 0xfef3c7, Detail: 0xd97706 },
+  },
+};
+
 /**
- * Interactive Rigged NPC Actor unified on Quaternius Stylized Fantasy .glb rigs!
+ * Interactive Rigged NPC Actor unified on Quaternius Soft Stylized Fantasy .glb rigs!
  */
 export class NpcActor {
   public readonly id: string;
@@ -106,15 +244,50 @@ export class NpcActor {
   }
 
   public async load(): Promise<void> {
-    const modelMap: Record<NpcModelVariant, string> = {
-      knight: STYLIZED_ASSETS.heroes.knightKing,
-      mage: STYLIZED_ASSETS.heroes.archmageWizard,
-      rogue: STYLIZED_ASSETS.heroes.hoodedAdventurer,
-      barbarian: STYLIZED_ASSETS.heroes.adventurerMale,
-      female: STYLIZED_ASSETS.heroes.adventurerFemale,
-    };
-    const { root, animations } = await assetLoader.instantiateCharacter(modelMap[this.modelVariant]);
-    normalizeModelToHeight(root, this.modelVariant === 'barbarian' ? 2.02 : 1.94);
+    const spec = NPC_LOOKS[this.modelVariant] ?? NPC_LOOKS.mage;
+    const { root, animations } = await assetLoader.instantiateCharacter(spec.modelUrl);
+    normalizeModelToHeight(root, spec.height);
+    applyFantasyHeroPalette(root, spec.palette);
+
+    if (spec.bodyTint !== undefined) {
+      const tint = new THREE.Color(spec.bodyTint);
+      root.traverse((obj) => {
+        const m = obj as THREE.Mesh;
+        if (!m.isMesh || !m.material) return;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mm of mats) {
+          if ((mm as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+            (mm as THREE.MeshStandardMaterial).color.multiply(tint);
+          }
+        }
+      });
+    }
+
+    const headBone = root.getObjectByName('Head');
+    const torsoBone = root.getObjectByName('Torso') ?? root.getObjectByName('Chest');
+    if (headBone && spec.helmetGlb) {
+      const helm = await assetLoader.instantiateProp(spec.helmetGlb, true);
+      mountArmorPieceToBone(headBone, helm, {
+        targetWidthMeters: 0.64,
+        offsetMeters: [0, 0.34, 0.02],
+        tintHex: spec.helmetTint,
+      });
+    }
+    if (torsoBone && spec.shoulderPadsGlb) {
+      const pads = await assetLoader.instantiateProp(spec.shoulderPadsGlb, true);
+      mountArmorPieceToBone(torsoBone, pads, {
+        targetWidthMeters: 0.88,
+        offsetMeters: [0, 0.24, 0.0],
+        tintHex: spec.shoulderTint,
+      });
+    }
+    if (spec.weaponGlb) {
+      const handR = findHandBone(root, 'right');
+      if (handR) {
+        const w = await assetLoader.instantiateProp(spec.weaponGlb);
+        mountNormalizedWeaponToHand(handR, w, 'right', inferWeaponSpec(spec.weaponGlb), 0.96);
+      }
+    }
 
     root.traverse((obj) => {
       obj.userData.npcId = this.id;
@@ -161,7 +334,7 @@ export class NpcActor {
   }
 
   public playGreeting(): void {
-    const next = resolveStylizedAction(this.actions, 'Wave') ?? resolveStylizedAction(this.actions, 'Interact');
+    const next = resolveStylizedAction(this.actions, 'Wave') ?? resolveStylizedAction(this.actions, 'PickUp');
     if (!next) return;
     next.enabled = true;
     next.setLoop(THREE.LoopOnce, 1);
