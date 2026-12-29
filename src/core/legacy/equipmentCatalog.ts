@@ -45,9 +45,9 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     rarity: 'uncommon',
     description: '均衡可靠的单手长剑，可与副手盾牌或双持配合。',
     visualAsset: {
-      assetUrl: '/assets/kaykit/weapons/sword_1handed.gltf',
-      pos: [0, 0.033, 0],
-      quat: [0, -1, 0, 0],
+      assetUrl: '/assets/stylized/weapons/Sword.glb',
+      pos: [0, 0, 0],
+      quat: [0, 0, 0, 1],
     },
     bonuses: { weaponPower: 26, attrs: { str: 2 }, physCritChance: 0.04 },
     weaponMetrics: { attackRange: 2.25, attackInterval: 0.92, slashColor: 0x93c5fd },
@@ -62,9 +62,9 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     rarity: 'rare',
     description: '轻盈锋利的单手穿刺细剑，完美满足吟游诗人【迅捷刺击】穿刺武器前提，附带魅力与暴击加成！',
     visualAsset: {
-      assetUrl: '/assets/kaykit/weapons/sword_1handed.gltf',
-      pos: [0, 0.033, 0],
-      quat: [0, -1, 0, 0],
+      assetUrl: '/assets/stylized/weapons/Sword.glb',
+      pos: [0, 0, 0],
+      quat: [0, 0, 0, 1],
     },
     bonuses: {
       weaponPower: 25,
@@ -84,8 +84,8 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     rarity: 'common',
     description: '白板单手钝器（钝击伤害，非刃类武器），可与副手盾牌或弓搭配，触发圣骑士被动【惩戒】+10% 暴击！',
     visualAsset: {
-      assetUrl: 'procedural://iron_mace',
-      pos: [0, 0.02, 0],
+      assetUrl: '/assets/stylized/weapons/Hammer_Small.glb',
+      pos: [0, 0, 0],
       quat: [0, 0, 0, 1],
     },
     bonuses: { weaponPower: 24 },
@@ -101,9 +101,9 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     rarity: 'uncommon',
     description: '凶猛的刃类单手战斧，可触发野蛮人被动【屠戮】+10% 暴击与【深度创伤】流血！',
     visualAsset: {
-      assetUrl: '/assets/kaykit/weapons/axe_1handed.gltf',
-      pos: [0, 0.03, 0],
-      quat: [0, -1, 0, 0],
+      assetUrl: '/assets/stylized/weapons/Axe.glb',
+      pos: [0, 0, 0],
+      quat: [0, 0, 0, 1],
     },
     bonuses: { weaponPower: 29, attrs: { str: 3 }, physCritDamage: 0.1 },
     weaponMetrics: { attackRange: 2.2, attackInterval: 0.98, slashColor: 0xf97316 },
@@ -158,9 +158,9 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     rarity: 'rare',
     description: '轻盈迅捷的刺客匕首，满足盗贼【致命偷袭】【暗影步】武器前提。',
     visualAsset: {
-      assetUrl: '/assets/kaykit/weapons/dagger.gltf',
+      assetUrl: '/assets/stylized/weapons/Dagger.glb',
       pos: [0, 0, 0],
-      quat: [0, -1, 0, 0],
+      quat: [0, 0, 0, 1],
     },
     bonuses: {
       weaponPower: 21,
@@ -181,9 +181,9 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     description: '蕴含高浓度元素魔力的法杖，普攻释放单体奥术弹。装备前提：需装配法师被动【法杖精通】。',
     requiredPassiveId: 'wizard_staff_master',
     visualAsset: {
-      assetUrl: '/assets/kaykit/weapons/staff.gltf',
+      assetUrl: '/assets/stylized/weapons/IceStaff.glb',
       pos: [0, 0, 0],
-      quat: [0, -1, 0, 0],
+      quat: [0, 0, 0, 1],
     },
     bonuses: {
       weaponPower: 14,
@@ -213,9 +213,9 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     requiredPassiveId: 'barbarian_colossal_weapons',
     description: '势大力沉的双手重剑（占用主副手），单次普攻伤害极高且附带破甲。装备前提：需装配野蛮人被动【巨型武器】。',
     visualAsset: {
-      assetUrl: '/assets/kaykit/weapons/sword_2handed_color.gltf',
-      pos: [0, 0.033, 0],
-      quat: [0, -1, 0, 0],
+      assetUrl: '/assets/stylized/weapons/Claymore.glb',
+      pos: [0, 0, 0],
+      quat: [0, 0, 0, 1],
     },
     bonuses: {
       weaponPower: 46,
@@ -237,9 +237,9 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     requiredPassiveId: 'barbarian_colossal_weapons',
     description: '嗜血重斧（占用主副手），自带全能吸血与高额力量加成。装备前提：需装配野蛮人被动【巨型武器】。',
     visualAsset: {
-      assetUrl: '/assets/kaykit/weapons/axe_2handed.gltf',
-      pos: [0, 0.033, 0],
-      quat: [0, -1, 0, 0],
+      assetUrl: '/assets/stylized/weapons/Axe_Double.glb',
+      pos: [0, 0, 0],
+      quat: [0, 0, 0, 1],
     },
     bonuses: {
       weaponPower: 48,
@@ -262,8 +262,8 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     description: '原版副手远程武器！可与主手近战武器共存：远距离自动拉弓射箭，贴身自动挥舞主手近战。装备前提：需装配游侠被动【箭术】。',
     requiredPassiveId: 'ranger_archery',
     visualAsset: {
-      assetUrl: 'procedural://recurve_bow',
-      pos: [0, 0.04, 0.08],
+      assetUrl: '/assets/stylized/weapons/Bow_Wooden.glb',
+      pos: [0, 0, 0],
       quat: [0, 0, 0, 1],
     },
     bonuses: {
@@ -290,8 +290,8 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     description: '厚重的骑士纹章盾，可释放【举盾防御】【钢铁盾墙】【盾牌冲锋】。装备前提：需装配骑士被动【盾牌训练】。',
     requiredPassiveId: 'knight_shield_training',
     visualAsset: {
-      assetUrl: '/assets/kaykit/weapons/shield_badge_color.gltf',
-      pos: [0, 0.017, 0.156],
+      assetUrl: '/assets/stylized/weapons/Shield_Heater.glb',
+      pos: [0, 0, 0],
       quat: [0, 0, 0, 1],
     },
     bonuses: { armor: 28, magicResist: 12, maxHp: 85, attrs: { end: 3 } },
@@ -306,8 +306,8 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     description: '带尖刺的攻防一体盾牌。装备前提：需装配骑士被动【盾牌训练】。',
     requiredPassiveId: 'knight_shield_training',
     visualAsset: {
-      assetUrl: '/assets/kaykit/weapons/shield_spikes_color.gltf',
-      pos: [0, 0.017, 0.156],
+      assetUrl: '/assets/stylized/weapons/Shield_Round.glb',
+      pos: [0, 0, 0],
       quat: [0, 0, 0, 1],
     },
     bonuses: { armor: 34, maxHp: 110, weaponPower: 8, attrs: { str: 2, end: 4 } },
@@ -323,7 +323,7 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     requiredPassiveId: 'ninja_dual_wield',
     description: '副手轻型短刃，与主手近战组成双持并触发忍者【双刃连斩】【撕裂】【刃舞冲刺】。装备前提：需装配忍者被动【双持】。',
     visualAsset: {
-      assetUrl: '/assets/kaykit/weapons/dagger.gltf',
+      assetUrl: '/assets/stylized/weapons/Dagger.glb',
       pos: [0, 0, 0],
       quat: [0, 0, 0, 1],
     },
@@ -345,8 +345,8 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     requiredPassiveId: 'ninja_dual_wield',
     description: '均衡可靠的副手单手剑，与主手武器组成双持。装备前提：需装配忍者被动【双持】。',
     visualAsset: {
-      assetUrl: '/assets/kaykit/weapons/sword_1handed.gltf',
-      pos: [0, 0.033, 0],
+      assetUrl: '/assets/stylized/weapons/Sword_Golden.glb',
+      pos: [0, 0, 0],
       quat: [0, 0, 0, 1],
     },
     bonuses: {
@@ -364,9 +364,9 @@ export const EQUIPMENT_CATALOG: EquipmentItemDef[] = [
     rarity: 'epic',
     description: '悬浮翻开的古魔法书，大幅提升法强、法术暴击与瞬时冷却刷新几率！',
     visualAsset: {
-      assetUrl: '/assets/kaykit/weapons/spellbook_open.gltf',
-      pos: [0, 0.145, 0],
-      quat: [0, -0.7071, -0.7071, 0],
+      assetUrl: 'procedural://spellbook_tome',
+      pos: [0, 0, 0],
+      quat: [0, 0, 0, 1],
     },
     bonuses: {
       spellPower: 26,

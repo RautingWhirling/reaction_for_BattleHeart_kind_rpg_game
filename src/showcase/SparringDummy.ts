@@ -31,11 +31,13 @@ import {
 import type { Vec2 } from '../core/types';
 import { assetLoader } from './AssetLoader';
 import {
-  buildCustomGoblinRig,
-  type CustomGoblinRig,
-  type GoblinAnimState,
-  type GoblinVariantId,
-} from './GoblinModelBuilder';
+  findHandBone,
+  inferWeaponSpec,
+  mountNormalizedWeaponToHand,
+  normalizeModelToHeight,
+  resolveStylizedAction,
+  STYLIZED_ASSETS,
+} from './AssetManifest';
 import { StatusAuraRenderer } from './StatusAuraParticles';
 
 export type SparringRole = 'warrior' | 'mage';
@@ -106,10 +108,7 @@ export class SparringDummy {
   private actions = new Map<string, THREE.AnimationAction>();
   private activeAction: THREE.AnimationAction | null = null;
   private skeletonRoot: THREE.Object3D | null = null;
-  private customGoblin: CustomGoblinRig | null = null;
-  private goblinAnimState: GoblinAnimState = 'idle';
-  private goblinAnimTimer = 0;
-  private goblinAnimDuration = 0.5;
+  private baseModelY = 0;
   private heldWeapons: THREE.Object3D[] = [];
   private frogGroup: THREE.Group;
   private flashMaterials: Array<{
@@ -233,7 +232,9 @@ export class SparringDummy {
     }
     this.container.add(this.lockReticle);
 
-    const barHeight = 2.45 * (this.archetype.visual?.scale ?? 1.0) + (this.archetype.visual?.floatingHeight ?? 0);
+    const barHeight =
+      Math.max(1.85, 2.25 * (this.archetype.visual?.scale ?? 1.0)) +
+      (this.archetype.visual?.floatingHeight ?? 0);
     this.hpBarBg = new THREE.Mesh(
       new THREE.PlaneGeometry(1.48, 0.16),
       new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
@@ -331,76 +332,26 @@ export class SparringDummy {
 
   public async load(): Promise<void> {
     const vis = this.archetype.visual;
-
-    // Dedicated Custom Articulated 3D Goblin Sculpt (Zero Human-Model Reuse & Zero Rolling Bug!)
-    if (
-      this.archetypeId === 'goblin_thug' ||
-      this.archetypeId === 'goblin_archer' ||
-      this.archetypeId === 'goblin_shaman' ||
-      this.archetypeId === 'goblin_brute'
-    ) {
-      const gob = buildCustomGoblinRig(this.archetypeId as GoblinVariantId);
-      gob.root.traverse((obj) => {
-        obj.userData.dummyId = this.id;
-      });
-      this.customGoblin = gob;
-      this.skeletonRoot = gob.root;
-      this.heldWeapons = gob.weapons;
-      this.flashMaterials = gob.materials;
-      this.container.add(gob.root);
-      this.goblinAnimState = 'idle';
-      gob.updateAnimation(0, 'idle', 0, 0);
-      return;
-    }
-
-    const modelUrl =
-      vis?.modelUrl ??
-      (this.role === 'mage'
-        ? '/assets/kaykit/skeletons/Skeleton_Mage.glb'
-        : '/assets/kaykit/skeletons/Skeleton_Warrior.glb');
+    const modelUrl = vis?.modelUrl ?? STYLIZED_ASSETS.monsters.skeleton;
 
     const { root, animations } = await assetLoader.instantiateCharacter(modelUrl);
-    root.scale.setScalar(vis?.scale ?? 1.0);
-    if (vis?.floatingHeight) {
-      root.position.y = vis.floatingHeight;
-    }
 
-    // Hide unused built-in adventurer weapons cleanly
+    // Normalize Quaternius monster GLB height cleanly to world meters and pin feet to y = 0!
+    const baseHeight =
+      vis?.rigPreset === 'wraith'
+        ? 1.75
+        : vis?.rigPreset === 'goblin' || vis?.rigPreset === 'goblin_brute'
+          ? 1.78
+          : 1.85;
+    normalizeModelToHeight(root, baseHeight * (vis?.scale ?? 1.0));
+    this.baseModelY = root.position.y + (vis?.floatingHeight ?? 0);
+    root.position.y = this.baseModelY;
+
+    // Hide any built-in model props (e.g. `Orc_Weapon`, `Weapon_Dagger`) so archetype gear never clips!
     if (vis?.hideBuiltInNodes) {
       for (const nName of vis.hideBuiltInNodes) {
         const node = findNodeCaseInsensitive(root, nName);
         if (node) node.visible = false;
-      }
-    }
-
-    // Wraith spectral style: hide lower skeleton legs so it floats like an authentic ghostly shroud!
-    if (vis?.rigPreset === 'wraith') {
-      for (const legName of ['Skeleton_Mage_LegLeft', 'Skeleton_Mage_LegRight']) {
-        const leg = findNodeCaseInsensitive(root, legName);
-        if (leg) leg.visible = false;
-      }
-    }
-
-    // Attach crisp pointed Goblin ears & glowing yellow eyes directly onto the head bone!
-    if (vis?.goblinEars) {
-      const headBone = findNodeCaseInsensitive(root, 'head');
-      if (headBone) {
-        const earMat = new THREE.MeshStandardMaterial({
-          color: vis.skinTint ?? 0x65a30d,
-          roughness: 0.72,
-        });
-        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-        for (const side of [-1, 1]) {
-          const ear = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.42, 6), earMat);
-          ear.position.set(side * 0.34, 0.24, -0.02);
-          ear.rotation.z = -side * 1.18;
-          ear.rotation.y = side * 0.25;
-          headBone.add(ear);
-
-          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), eyeMat);
-          eye.position.set(side * 0.13, 0.24, 0.28);
-          headBone.add(eye);
-        }
       }
     }
 
@@ -410,51 +361,42 @@ export class SparringDummy {
     this.skeletonRoot = root;
     this.container.add(root);
 
-    // Cache bones for stylized Monster Rig proportions
-    this.rigBones = {
-      hips: findNodeCaseInsensitive(root, 'hips'),
-      spine: findNodeCaseInsensitive(root, 'spine'),
-      chest: findNodeCaseInsensitive(root, 'chest'),
-      head: findNodeCaseInsensitive(root, 'head'),
-      upperLegL: findNodeCaseInsensitive(root, 'upperleg.l'),
-      upperLegR: findNodeCaseInsensitive(root, 'upperleg.r'),
-      upperArmL: findNodeCaseInsensitive(root, 'upperarm.l'),
-      upperArmR: findNodeCaseInsensitive(root, 'upperarm.r'),
-      hipsLift: 0,
-    };
+    // Cache bones (used only if a non-Quaternius legacy skeleton ever loads)
+    this.rigBones = null;
 
-    // Attach archetype weapons
-    const handR = findNodeCaseInsensitive(root, 'handslot.r');
-    const handL = findNodeCaseInsensitive(root, 'handslot.l');
+    // Mount unified Quaternius weapons cleanly into hand bones (auto-compensated for 100x armatures!)
+    const handR = findHandBone(root, 'right');
+    const handL = findHandBone(root, 'left');
     this.heldWeapons = [];
 
-    const attachProp = async (hand: THREE.Object3D | null, propPath?: string, isLeft = false) => {
+    const weaponScaleMult =
+      this.archetypeId === 'goblin_brute'
+        ? 1.38
+        : Math.max(0.76, Math.min(1.22, vis?.scale ?? 1.0));
+    const attachProp = async (
+      hand: THREE.Object3D | null,
+      propPath: string | undefined,
+      side: 'right' | 'left'
+    ) => {
       if (!hand || !propPath) return;
-      let obj: THREE.Object3D;
-      if (propPath === 'procedural://recurve_bow') {
-        obj = this.createRecurveBowProp();
-      } else {
-        obj = await assetLoader.instantiateProp(propPath);
-        if (propPath.includes('Shield')) {
-          obj.position.set(0, 0.02, 0.16);
-        } else {
-          obj.position.set(0, 0.03, 0);
-          obj.quaternion.set(0, -1, 0, 0);
-        }
-        if (isLeft && !propPath.includes('Shield')) {
-          obj.position.set(0, 0.02, 0);
-        }
-      }
-      obj.traverse((o) => {
+      const obj =
+        propPath === 'procedural://recurve_bow'
+          ? this.createRecurveBowProp()
+          : await assetLoader.instantiateProp(propPath);
+      const spec =
+        propPath === 'procedural://recurve_bow'
+          ? { targetLength: 1.05, gripStyle: 'bow' as const }
+          : inferWeaponSpec(propPath);
+      const mounted = mountNormalizedWeaponToHand(hand, obj, side, spec, weaponScaleMult);
+      mounted.traverse((o) => {
         o.userData.dummyId = this.id;
       });
-      hand.add(obj);
-      this.heldWeapons.push(obj);
+      this.heldWeapons.push(mounted);
     };
 
     await Promise.all([
-      attachProp(handR, vis?.rightHandProp, false),
-      attachProp(handL, vis?.leftHandProp, true),
+      attachProp(handR, vis?.rightHandProp, 'right'),
+      attachProp(handL, vis?.leftHandProp, 'left'),
     ]);
 
     // Apply skinTint, molten/spectral emissive & ghost translucency across cloned materials!
@@ -493,7 +435,6 @@ export class SparringDummy {
     }
 
     this.playLoop('Idle', 0.05);
-    this.applyMonsterRigShape();
   }
 
   private prepareRigShapePreMixer(): void {
@@ -599,7 +540,7 @@ export class SparringDummy {
       this.navLastGoal = null;
       if (this.skeletonRoot) {
         this.skeletonRoot.visible = true;
-        this.skeletonRoot.position.y = this.archetype.visual?.floatingHeight ?? 0;
+        this.skeletonRoot.position.y = this.baseModelY;
         this.skeletonRoot.rotation.y = 0;
       }
       this.frogGroup.visible = false;
@@ -658,6 +599,7 @@ export class SparringDummy {
       aggroEnabled: boolean;
       heroStealthed: boolean;
       heroInSmoke: boolean;
+      cameraQuat?: THREE.Quaternion;
       inTornado?: boolean;
       navGrid?: NavGrid | null;
       worldBounds?: NavBounds;
@@ -721,12 +663,12 @@ export class SparringDummy {
       if (opts.inTornado) {
         this.skeletonRoot.position.y = THREE.MathUtils.lerp(
           this.skeletonRoot.position.y,
-          baseFloat + 0.62,
+          this.baseModelY + 0.62,
           Math.min(1, dt * 8)
         );
         this.skeletonRoot.rotation.y += dt * 9.5;
       } else {
-        const hoverY = baseFloat > 0 ? baseFloat + Math.sin(this.elapsed * 3.1) * 0.14 : 0;
+        const hoverY = baseFloat > 0 ? this.baseModelY + Math.sin(this.elapsed * 3.1) * 0.14 : this.baseModelY;
         this.skeletonRoot.position.y = THREE.MathUtils.lerp(
           this.skeletonRoot.position.y,
           hoverY,
@@ -754,19 +696,24 @@ export class SparringDummy {
       this.mixer.update(dt * timeScale);
       this.applyMonsterRigShape();
     }
-    if (this.customGoblin && !timeStopped) {
-      this.goblinAnimTimer += dt * timeScale;
-      const prog = Math.min(1, this.goblinAnimTimer / Math.max(0.08, this.goblinAnimDuration));
-      this.customGoblin.updateAnimation(dt * timeScale, this.goblinAnimState, prog, this.elapsed);
-    }
 
     if (this.lockReticle.visible) {
       this.lockReticle.rotation.y += dt * 1.8;
     }
 
+    const alignBillboard = (bar: THREE.Mesh) => {
+      if (opts.cameraQuat) {
+        this.container.updateMatrixWorld(false);
+        const invParent = this.container.quaternion.clone().invert();
+        bar.quaternion.copy(invParent).multiply(opts.cameraQuat);
+      } else {
+        bar.lookAt(cameraPos);
+      }
+    };
+
     this.hpBarBg.visible = this.state === 'alive';
     if (this.hpBarBg.visible) {
-      this.hpBarBg.lookAt(cameraPos);
+      alignBillboard(this.hpBarBg);
       const ratio = Math.max(0.01, this.hp / this.maxHp);
       this.hpBarFill.scale.x = ratio;
       this.hpBarFill.position.x = -1.4 * (1 - ratio) * 0.5;
@@ -774,7 +721,7 @@ export class SparringDummy {
 
     this.castBarBg.visible = this.state === 'alive' && this.activeCast !== null;
     if (this.castBarBg.visible && this.activeCast) {
-      this.castBarBg.lookAt(cameraPos);
+      alignBillboard(this.castBarBg);
       const prog = Math.max(
         0.02,
         Math.min(1, this.activeCast.elapsed / Math.max(0.05, this.activeCast.totalCastTime))
@@ -1252,22 +1199,7 @@ export class SparringDummy {
   }
 
   private playLoop(name: string, fade = 0.15): void {
-    if (this.customGoblin) {
-      if (this.oneShotRemaining > 0) return;
-      const nextState: GoblinAnimState =
-        name === 'Walking_A' || name === 'Running_B'
-          ? 'move'
-          : name === 'Spellcast_Raise'
-            ? 'cast'
-            : 'idle';
-      if (this.goblinAnimState !== nextState) {
-        this.goblinAnimState = nextState;
-        this.goblinAnimTimer = 0;
-        this.goblinAnimDuration = 0.8;
-      }
-      return;
-    }
-    const next = this.actions.get(name) ?? this.actions.get('Idle');
+    const next = resolveStylizedAction(this.actions, name);
     if (!next) return;
     if (this.activeAction === next && next.isRunning() && this.oneShotRemaining <= 0) return;
     next.enabled = true;
@@ -1284,20 +1216,7 @@ export class SparringDummy {
   }
 
   private playOneShot(name: string, fade = 0.08): number {
-    if (this.customGoblin) {
-      const nextState: GoblinAnimState = name.includes('Death')
-        ? 'death'
-        : name.includes('Hit')
-          ? 'hit'
-          : 'attack';
-      const dur = nextState === 'death' ? 0.55 : nextState === 'hit' ? 0.24 : 0.48;
-      this.goblinAnimState = nextState;
-      this.goblinAnimTimer = 0;
-      this.goblinAnimDuration = dur;
-      this.oneShotRemaining = dur;
-      return dur;
-    }
-    const next = this.actions.get(name) ?? this.actions.get('Hit_A');
+    const next = resolveStylizedAction(this.actions, name);
     if (!next) return 0.5;
     next.enabled = true;
     next.setLoop(THREE.LoopOnce, 1);

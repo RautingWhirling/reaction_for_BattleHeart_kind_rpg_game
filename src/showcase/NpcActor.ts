@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { assetLoader } from './AssetLoader';
 import {
+  normalizeModelToHeight,
+  resolveStylizedAction,
+  STYLIZED_ASSETS,
+} from './AssetManifest';
+import {
   applyHeroicProportionsPostMixer,
   type CharacterProportionMode,
   collectHeroicBoneRefs,
@@ -8,7 +13,7 @@ import {
   prepareHeroicProportionsPreMixer,
 } from './HeroicProportions';
 
-export type NpcModelVariant = 'knight' | 'mage' | 'rogue' | 'barbarian';
+export type NpcModelVariant = 'knight' | 'mage' | 'rogue' | 'barbarian' | 'female';
 
 export interface NpcConfig {
   id: string;
@@ -22,9 +27,7 @@ export interface NpcConfig {
 }
 
 /**
- * Interactive Rigged NPC Actor (Master Orlan) built with KayKit Mage.glb!
- * Supports Battleheart-style click selection, hover feedback, distance-gated dialogue,
- * and skeletal greeting animation.
+ * Interactive Rigged NPC Actor unified on Quaternius Stylized Fantasy .glb rigs!
  */
 export class NpcActor {
   public readonly id: string;
@@ -64,7 +67,6 @@ export class NpcActor {
     this.container.position.copy(this.pos);
     this.container.userData.npcId = this.id;
 
-    // Gentle golden NPC ground circle
     this.baseRingMat = new THREE.MeshBasicMaterial({
       color: 0xfbbf24,
       side: THREE.DoubleSide,
@@ -76,7 +78,6 @@ export class NpcActor {
     baseRing.position.y = 0.04;
     this.container.add(baseRing);
 
-    // Bright cyan-gold selection ring when clicked/selected
     this.lockRing = new THREE.Mesh(
       new THREE.RingGeometry(0.96, 1.12, 32),
       new THREE.MeshBasicMaterial({
@@ -91,46 +92,34 @@ export class NpcActor {
     this.lockRing.visible = false;
     this.container.add(this.lockRing);
 
-    // Floating golden quest/dialogue crystal overhead
     this.beacon = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.22, 0),
+      new THREE.OctahedronGeometry(0.2, 0),
       new THREE.MeshStandardMaterial({
-        color: 0xfbbf24,
+        color: 0xfde047,
         emissive: 0xf59e0b,
-        emissiveIntensity: 1.2,
-        roughness: 0.3,
+        emissiveIntensity: 1.4,
+        roughness: 0.25,
       })
     );
-    this.beacon.position.set(0, 3.0, 0);
+    this.beacon.position.set(0, 2.55, 0);
     this.container.add(this.beacon);
   }
 
   public async load(): Promise<void> {
     const modelMap: Record<NpcModelVariant, string> = {
-      knight: '/assets/kaykit/adventurers/Knight.glb',
-      mage: '/assets/kaykit/adventurers/Mage.glb',
-      rogue: '/assets/kaykit/adventurers/Rogue_Hooded.glb',
-      barbarian: '/assets/kaykit/adventurers/Barbarian.glb',
+      knight: STYLIZED_ASSETS.heroes.knightKing,
+      mage: STYLIZED_ASSETS.heroes.archmageWizard,
+      rogue: STYLIZED_ASSETS.heroes.hoodedAdventurer,
+      barbarian: STYLIZED_ASSETS.heroes.adventurerMale,
+      female: STYLIZED_ASSETS.heroes.adventurerFemale,
     };
     const { root, animations } = await assetLoader.instantiateCharacter(modelMap[this.modelVariant]);
+    normalizeModelToHeight(root, this.modelVariant === 'barbarian' ? 2.02 : 1.94);
+
     root.traverse((obj) => {
       obj.userData.npcId = this.id;
     });
     this.container.add(root);
-
-    // Hide duplicate built-in props cleanly per adventurer variant
-    const hideList =
-      this.modelVariant === 'mage'
-        ? ['1H_Wand', 'Spellbook']
-        : this.modelVariant === 'knight'
-          ? ['2H_Sword', 'Round_Shield', 'Rectangle_Shield']
-          : this.modelVariant === 'rogue'
-            ? ['Crossbow', 'Knife_Offhand']
-            : ['2H_Axe', 'Mug'];
-    for (const hideName of hideList) {
-      const n = root.getObjectByName(hideName);
-      if (n) n.visible = false;
-    }
 
     this.mixer = new THREE.AnimationMixer(root);
     for (const clip of animations) {
@@ -172,17 +161,17 @@ export class NpcActor {
   }
 
   public playGreeting(): void {
-    const next = this.actions.get('Cheer') ?? this.actions.get('Interact');
+    const next = resolveStylizedAction(this.actions, 'Wave') ?? resolveStylizedAction(this.actions, 'Interact');
     if (!next) return;
     next.enabled = true;
     next.setLoop(THREE.LoopOnce, 1);
     next.clampWhenFinished = true;
     next.reset();
     if (this.activeAction && this.activeAction !== next) {
-      this.activeAction.crossFadeTo(next, 0.1, false);
+      this.activeAction.crossFadeTo(next, 0.12, false);
       next.play();
     } else {
-      next.fadeIn(0.1).play();
+      next.fadeIn(0.12).play();
     }
     this.activeAction = next;
     this.oneShotRemaining = next.getClip().duration - 0.08;
@@ -196,15 +185,13 @@ export class NpcActor {
     }
     applyHeroicProportionsPostMixer(this.boneRefs, this.proportionMode);
 
-    // Bobbing overhead golden diamond beacon
     this.beacon.rotation.y += dt * 1.9;
-    this.beacon.position.y = 3.0 + Math.sin(this.elapsed * 3.0) * 0.12;
+    this.beacon.position.y = 2.55 + Math.sin(this.elapsed * 3.0) * 0.12;
 
     if (this.lockRing.visible) {
       this.lockRing.rotation.z += dt * 1.5;
     }
 
-    // Turn politely toward the hero when nearby
     const dx = heroPos.x - this.pos.x;
     const dz = heroPos.z - this.pos.z;
     if (Math.hypot(dx, dz) < 6.5) {
@@ -225,7 +212,7 @@ export class NpcActor {
   }
 
   private playLoop(name: string, fade = 0.15): void {
-    const next = this.actions.get(name) ?? this.actions.get('Idle');
+    const next = resolveStylizedAction(this.actions, name);
     if (!next) return;
     if (this.activeAction === next && next.isRunning()) return;
     next.enabled = true;

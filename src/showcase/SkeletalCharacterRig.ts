@@ -11,6 +11,13 @@ import {
 } from './AssetCatalog';
 import { assetLoader } from './AssetLoader';
 import {
+  findHandBone,
+  inferWeaponSpec,
+  mountNormalizedWeaponToHand,
+  normalizeModelToHeight,
+  resolveStylizedAction,
+} from './AssetManifest';
+import {
   applyHeroicProportionsPostMixer,
   type CharacterProportionMode,
   collectHeroicBoneRefs,
@@ -96,23 +103,25 @@ export class SkeletalCharacterRig {
     const targetLoadout = loadoutId ?? def.defaultLoadout;
 
     const { root, animations } = await assetLoader.instantiateCharacter(def.modelUrl);
-    if (seq !== this.loadSeq) return; // superseded by newer switch
+    if (seq !== this.loadSeq) return;
 
-    // Cleanup old character
     this.clearCurrentModel();
 
     this.heroId = heroId;
     this.modelRoot = root;
+
+    // Normalize Quaternius hero height cleanly to exact world meters and pin feet to y = 0
+    normalizeModelToHeight(root, def.targetHeight);
     this.boneRefs = collectHeroicBoneRefs(root);
     this.container.add(root);
 
-    // Hide all built-in hand meshes so cross-class bone-attached weapons never overlap!
+    // Hide any built-in hand props (e.g. Hooded_Adventurer's baked Sword)
     for (const nodeName of def.builtInWeaponNodes) {
       const node = findNodeNormalized(root, nodeName);
       if (node) node.visible = false;
     }
 
-    // Collect materials for crisp hit flash & translucent shadow stealth visual
+    // Collect cloned materials for crisp hit flash, tint & translucent stealth/ethereal visuals
     this.flashMeshes = [];
     this.originalBaseColors.clear();
     root.traverse((obj) => {
@@ -122,6 +131,9 @@ export class SkeletalCharacterRig {
         for (const m of mats) {
           if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
             const std = m as THREE.MeshStandardMaterial;
+            if (def.bodyTint !== undefined) {
+              std.color.multiply(new THREE.Color(def.bodyTint));
+            }
             this.flashMeshes.push(std);
             this.originalBaseColors.set(std, std.color.clone());
           }
@@ -129,14 +141,12 @@ export class SkeletalCharacterRig {
       }
     });
 
-    // Setup AnimationMixer & all 76 clips
     this.mixer = new THREE.AnimationMixer(root);
     this.actions.clear();
     for (const clip of animations) {
       this.actions.set(clip.name, this.mixer.clipAction(clip));
     }
 
-    // Live SkeletonHelper MUST live at scene root (never inside moved container) to avoid double-transform!
     this.skeletonHelper = new THREE.SkeletonHelper(root);
     this.skeletonHelper.visible = this.showSkeleton;
     const helperMat = this.skeletonHelper.material as THREE.LineBasicMaterial;
@@ -150,7 +160,7 @@ export class SkeletalCharacterRig {
     }
 
     this.applyAccessoryVisibility();
-    this.applySkeletonXrayStyle();
+    this.applySurfaceStyle();
     await this.equipLoadout(targetLoadout);
 
     const loadout = WEAPON_LOADOUTS[this.loadoutId];
@@ -169,8 +179,8 @@ export class SkeletalCharacterRig {
     if (!this.modelRoot) return;
 
     const loadout = WEAPON_LOADOUTS[loadoutId];
-    const handR = findNodeNormalized(this.modelRoot, 'handslot.r');
-    const handL = findNodeNormalized(this.modelRoot, 'handslot.l');
+    const handR = findHandBone(this.modelRoot, 'right');
+    const handL = findHandBone(this.modelRoot, 'left');
 
     if (this.attachedRight && this.attachedRight.parent) {
       this.attachedRight.parent.remove(this.attachedRight);
@@ -182,13 +192,12 @@ export class SkeletalCharacterRig {
     }
 
     if (handR && loadout.rightHand) {
-      this.attachedRight = await this.mountToBone(handR, loadout.rightHand);
+      this.attachedRight = await this.mountToBone(handR, loadout.rightHand, 'right');
     }
     if (handL && loadout.leftHand) {
-      this.attachedLeft = await this.mountToBone(handL, loadout.leftHand);
+      this.attachedLeft = await this.mountToBone(handL, loadout.leftHand, 'left');
     }
 
-    // Switch idle pose seamlessly if currently idle
     if (!this.oneShotState) {
       this.playLoop(loadout.idleAnim, 0.16);
     }
@@ -196,91 +205,38 @@ export class SkeletalCharacterRig {
 
   private async mountToBone(
     bone: THREE.Object3D,
-    def: BoneAttachmentDef
+    def: BoneAttachmentDef,
+    side: 'right' | 'left'
   ): Promise<THREE.Object3D> {
-    let weapon: THREE.Object3D;
-    if (def.assetUrl === 'procedural://iron_mace') {
-      weapon = this.createProceduralIronMace();
-    } else if (def.assetUrl === 'procedural://recurve_bow') {
-      weapon = this.createProceduralRecurveBow();
-    } else if (def.assetUrl === 'procedural://iron_knuckles') {
-      weapon = this.createProceduralFistGear(false);
-    } else if (def.assetUrl === 'procedural://wind_wraps') {
-      weapon = this.createProceduralFistGear(true);
-    } else {
-      weapon = await assetLoader.instantiateProp(def.assetUrl);
+    if (def.assetUrl === 'procedural://iron_knuckles' || def.assetUrl === 'procedural://wind_wraps') {
+      const fist = this.createProceduralFistGear(def.assetUrl === 'procedural://wind_wraps');
+      return mountNormalizedWeaponToHand(bone, fist, side, { targetLength: 0.28, gripStyle: 'dagger' }, 1.0);
     }
-    weapon.position.set(def.pos[0], def.pos[1], def.pos[2]);
-    weapon.quaternion.set(def.quat[0], def.quat[1], def.quat[2], def.quat[3]);
-    if (def.scale && def.scale !== 1) {
-      weapon.scale.setScalar(def.scale);
+    if (def.assetUrl === 'procedural://spellbook_tome') {
+      const tome = this.createProceduralGrimoire();
+      return mountNormalizedWeaponToHand(bone, tome, side, { targetLength: 0.42, gripStyle: 'shield' }, 1.0);
     }
-    bone.add(weapon);
-    return weapon;
+
+    const weapon = await assetLoader.instantiateProp(def.assetUrl);
+    const spec = inferWeaponSpec(def.assetUrl);
+    return mountNormalizedWeaponToHand(bone, weapon, side, spec, def.scale ?? 1.0);
   }
 
-  private createProceduralIronMace(): THREE.Group {
+  private createProceduralGrimoire(): THREE.Group {
     const grp = new THREE.Group();
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
-    const ironMat = new THREE.MeshStandardMaterial({
-      color: 0x94a3b8,
-      metalness: 0.72,
-      roughness: 0.34,
+    const coverMat = new THREE.MeshStandardMaterial({ color: 0x3b0764, roughness: 0.65 });
+    const pageMat = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.28,
+      roughness: 0.75,
     });
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.92, 8), woodMat);
-    shaft.position.y = 0.34;
-    shaft.castShadow = true;
-    grp.add(shaft);
-
-    const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), ironMat);
-    pommel.position.y = -0.11;
-    grp.add(pommel);
-
-    const headCore = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), ironMat);
-    headCore.position.y = 0.84;
-    headCore.castShadow = true;
-    grp.add(headCore);
-
-    // 4 heavy flanges around mace head
-    const flangeGeo = new THREE.BoxGeometry(0.36, 0.24, 0.06);
-    for (let i = 0; i < 2; i++) {
-      const flange = new THREE.Mesh(flangeGeo, ironMat);
-      flange.position.y = 0.84;
-      flange.rotation.y = (i * Math.PI) / 2;
-      flange.castShadow = true;
-      grp.add(flange);
-    }
-    return grp;
-  }
-
-  private createProceduralRecurveBow(): THREE.Group {
-    const grp = new THREE.Group();
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 });
-    const gripMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.6 });
-    const stringMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      emissive: 0x34d399,
-      emissiveIntensity: 0.25,
-    });
-
-    // Curved wooden bow arc (half torus!)
-    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.038, 7, 16, Math.PI * 0.92), woodMat);
-    arc.rotation.z = -Math.PI * 0.46;
-    arc.position.z = 0.22;
-    arc.castShadow = true;
-    grp.add(arc);
-
-    // Center leather grip
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.24, 8), gripMat);
-    grip.position.set(0, 0, 0.22);
-    grp.add(grip);
-
-    // Taut bowstring spanning top to bottom tips
-    const bowstring = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 1.18, 5), stringMat);
-    bowstring.position.set(0, 0, 0.08);
-    grp.add(bowstring);
-
-    grp.rotation.y = Math.PI * 0.5;
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.55, roughness: 0.35 });
+    const cover = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.08), coverMat);
+    const pages = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.38, 0.095), pageMat);
+    const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.1), goldMat);
+    clasp.position.x = 0.14;
+    grp.add(cover, pages, clasp);
     return grp;
   }
 
@@ -289,9 +245,9 @@ export class SkeletalCharacterRig {
     const mat = new THREE.MeshStandardMaterial({
       color: isWindWrap ? 0x38bdf8 : 0x94a3b8,
       emissive: isWindWrap ? 0x0ea5e9 : 0x000000,
-      emissiveIntensity: isWindWrap ? 0.35 : 0,
-      metalness: isWindWrap ? 0.25 : 0.78,
-      roughness: isWindWrap ? 0.5 : 0.3,
+      emissiveIntensity: isWindWrap ? 0.45 : 0,
+      metalness: isWindWrap ? 0.25 : 0.6,
+      roughness: isWindWrap ? 0.5 : 0.35,
     });
     const guard = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.045, 7, 12), mat);
     guard.rotation.x = Math.PI / 2;
@@ -317,16 +273,13 @@ export class SkeletalCharacterRig {
     this.applyAccessoryVisibility();
   }
 
-  /**
-   * Live-binds 3D hand-bone weapons, offhands, helmet, and cape directly from the 7-slot EquippedGearMap!
-   */
   public async syncFromEquippedGear(gear: EquippedGearMap): Promise<void> {
     const profile = deriveWeaponProfileFromGear(gear);
     this.loadoutId = profile.loadoutId as WeaponLoadoutId;
     if (!this.modelRoot) return;
 
-    const handR = findNodeNormalized(this.modelRoot, 'handslot.r');
-    const handL = findNodeNormalized(this.modelRoot, 'handslot.l');
+    const handR = findHandBone(this.modelRoot, 'right');
+    const handL = findHandBone(this.modelRoot, 'left');
 
     if (this.attachedRight && this.attachedRight.parent) {
       this.attachedRight.parent.remove(this.attachedRight);
@@ -341,13 +294,12 @@ export class SkeletalCharacterRig {
     const offItem = gear.offHand ? EQUIPMENT_BY_ID[gear.offHand] : null;
 
     if (handR && mainItem?.visualAsset) {
-      this.attachedRight = await this.mountToBone(handR, mainItem.visualAsset);
+      this.attachedRight = await this.mountToBone(handR, mainItem.visualAsset, 'right');
     }
     if (handL && offItem?.visualAsset) {
-      this.attachedLeft = await this.mountToBone(handL, offItem.visualAsset);
+      this.attachedLeft = await this.mountToBone(handL, offItem.visualAsset, 'left');
     }
 
-    // Helm & Cloak slots live-toggle the 3D helmet & cape meshes!
     this.showHelmet = Boolean(gear.helm);
     this.showCape = Boolean(gear.cloak);
     this.applyAccessoryVisibility();
@@ -379,16 +331,6 @@ export class SkeletalCharacterRig {
     this.applySurfaceStyle();
   }
 
-  private applySkeletonXrayStyle(): void {
-    this.applySurfaceStyle();
-  }
-
-  /**
-   * Unified visual shader/material sync:
-   * - Stealth: authentic Battleheart translucent dark shadow silhouette across body + held weapons!
-   * - Ethereal (Monk Empty Body): glowing cyan-gold translucent incorporeal spirit silhouette!
-   * - Skeleton X-ray: semi-transparent body showing internal bone rig!
-   */
   private applySurfaceStyle(): void {
     const transparent = this.showSkeleton || this.isStealthed || this.isEthereal;
     const opacity = this.isStealthed ? 0.36 : this.isEthereal ? 0.45 : this.showSkeleton ? 0.42 : 1.0;
@@ -409,7 +351,6 @@ export class SkeletalCharacterRig {
       m.needsUpdate = true;
     }
 
-    // Apply translucent silhouette to held weapons too
     for (const held of [this.attachedRight, this.attachedLeft]) {
       if (!held) continue;
       held.traverse((obj) => {
@@ -459,7 +400,7 @@ export class SkeletalCharacterRig {
   }
 
   public playLoop(clipName: string, fadeDuration = 0.16, timeScale = 1.0): void {
-    const next = this.actions.get(clipName) ?? this.actions.get('Idle');
+    const next = resolveStylizedAction(this.actions, clipName);
     if (!next) return;
     if (this.activeAction === next && next.isRunning() && !this.oneShotState) {
       next.timeScale = timeScale;
@@ -485,7 +426,7 @@ export class SkeletalCharacterRig {
   }
 
   public playOneShot(clipName: string, opts?: OneShotOptions): boolean {
-    const next = this.actions.get(clipName);
+    const next = resolveStylizedAction(this.actions, clipName);
     if (!next) return false;
 
     const fadeIn = opts?.fadeIn ?? 0.08;
@@ -506,9 +447,9 @@ export class SkeletalCharacterRig {
     }
 
     this.activeAction = next;
-    this.currentClipName = clipName;
+    this.currentClipName = next.getClip().name;
     this.oneShotState = {
-      clipName,
+      clipName: next.getClip().name,
       duration: clipDuration,
       elapsed: 0,
       hitTime: clipDuration * (opts?.hitNormalizedTime ?? 0.4),

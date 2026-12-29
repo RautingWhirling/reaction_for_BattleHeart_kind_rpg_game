@@ -31,11 +31,24 @@ class AssetLoaderService {
   }
 
   /**
-   * Clones a static architectural/prop/weapon asset safely.
+   * Clones a static architectural/prop/weapon/foliage asset safely.
+   * Set `cloneMaterials` true when applying per-instance tinting (e.g. Gildergreen blossoms or roof variants).
    */
-  public async instantiateProp(url: string): Promise<THREE.Object3D> {
+  public async instantiateProp(url: string, cloneMaterials = false): Promise<THREE.Object3D> {
     const loaded = await this.load(url);
     const clone = loaded.scene.clone(true);
+    if (cloneMaterials) {
+      clone.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh && mesh.material) {
+          if (Array.isArray(mesh.material)) {
+            mesh.material = mesh.material.map((m) => m.clone());
+          } else {
+            mesh.material = mesh.material.clone();
+          }
+        }
+      });
+    }
     this.enableShadows(clone, false);
     return clone;
   }
@@ -49,7 +62,7 @@ class AssetLoaderService {
   }> {
     const loaded = await this.load(url);
     const clone = SkeletonUtils.clone(loaded.scene);
-    // Clone materials per character instance so hit-flash doesn't bleed across actors
+    // Clone materials per character instance so hit-flash & tinting never bleed across actors
     clone.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (mesh.isMesh && mesh.material) {
@@ -70,14 +83,37 @@ class AssetLoaderService {
   private prepareMaterials(root: THREE.Object3D): void {
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh) return;
+      if (!mesh.isMesh || !mesh.material) return;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
         if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
           const std = m as THREE.MeshStandardMaterial;
-          // Stylized Battleheart matte-vibrant finish
-          std.roughness = Math.min(0.88, Math.max(0.55, std.roughness));
-          std.metalness = Math.min(0.28, std.metalness);
+          // Unified stylized hand-painted satin-matte finish matching Quaternius Fantasy
+          std.roughness = Math.min(0.88, Math.max(0.56, std.roughness));
+          std.metalness = Math.min(0.32, std.metalness);
+          if (std.map) {
+            std.map.colorSpace = THREE.SRGBColorSpace;
+          }
+          // Foliage / flower alpha cards: crisp cutout shadows without depth-sorting artifacts
+          if (std.transparent && std.alphaMap) {
+            std.alphaTest = Math.max(std.alphaTest, 0.42);
+            std.transparent = false;
+            std.side = THREE.DoubleSide;
+          } else if (
+            std.map &&
+            (mesh.name.toLowerCase().includes('leaf') ||
+              mesh.name.toLowerCase().includes('leaves') ||
+              mesh.name.toLowerCase().includes('foliage') ||
+              mesh.name.toLowerCase().includes('bush') ||
+              mesh.name.toLowerCase().includes('flower') ||
+              mesh.name.toLowerCase().includes('pine') ||
+              std.name.toLowerCase().includes('leaf') ||
+              std.name.toLowerCase().includes('leaves'))
+          ) {
+            std.alphaTest = Math.max(std.alphaTest, 0.4);
+            std.transparent = false;
+            std.side = THREE.DoubleSide;
+          }
         }
       }
     });

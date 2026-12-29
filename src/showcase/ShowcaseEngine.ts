@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { SoundEngine } from '../audio/SoundEngine';
 import {
   ARENA_ENCOUNTER_PRESETS,
@@ -257,6 +261,8 @@ export class ShowcaseEngine {
   private callbacks: ShowcaseCallbacks;
 
   private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer;
+  private bloomPass: UnrealBloomPass;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private orbitControls: OrbitControls;
@@ -323,25 +329,36 @@ export class ShowcaseEngine {
     this.container = container;
     this.callbacks = callbacks;
 
+    const initW = container.clientWidth || 1280;
+    const initH = container.clientHeight || 720;
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(container.clientWidth || 1280, container.clientHeight || 720);
+    this.renderer.setSize(initW, initH);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.08;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x7cb5e8);
-    this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.00105);
+    this.scene.background = new THREE.Color(0x88c0ee);
+    this.scene.fog = new THREE.FogExp2(0xa5cbf0, 0.00145);
 
-    const aspect = (container.clientWidth || 1280) / (container.clientHeight || 720);
+    const aspect = initW / initH;
     this.camera = new THREE.PerspectiveCamera(44, aspect, 0.65, 700);
     this.camera.position.set(0, 15.5, 88.0);
+
+    // Stylized Fantasy Post-Processing: RenderPass -> Selective UnrealBloomPass -> ACES OutputPass
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.composer.setSize(initW, initH);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.24, 0.52, 0.9);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
 
     this.orbitControls = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbitControls.enableDamping = true;
@@ -360,10 +377,10 @@ export class ShowcaseEngine {
     this.orbitControls.target.set(0, 1.2, 41.0);
     this.orbitControls.update();
 
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x7c6348, 1.35);
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x8c7356, 1.18);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff5db, 2.25);
+    const sun = new THREE.DirectionalLight(0xfff2d6, 2.15);
     sun.position.set(24, 42, 26);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048;
@@ -375,7 +392,8 @@ export class ShowcaseEngine {
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
     sun.shadow.camera.bottom = -d;
-    sun.shadow.bias = -0.0006;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.04;
     this.scene.add(this.sunTarget);
     sun.target = this.sunTarget;
     this.scene.add(sun);
@@ -398,6 +416,18 @@ export class ShowcaseEngine {
     );
     this.heroRing.rotation.x = -Math.PI / 2;
     this.heroRing.position.y = 0.08;
+    // Soft grounded contact-shadow disc beneath Hero so footsteps stay anchored from every angle!
+    const contactDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(0.64, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0x0f172a,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      })
+    );
+    contactDisc.position.z = -0.015;
+    this.heroRing.add(contactDisc);
     this.scene.add(this.heroRing);
 
     this.pathPointsGeo = new THREE.BufferGeometry();
@@ -496,7 +526,7 @@ export class ShowcaseEngine {
       this.ready = true;
       this.pushState();
       this.callbacks.onToast(
-        `欢迎抵达「白漫城」环形三层要塞！已部署 ${hall.doorHooks.length} 处建筑室内扩展入口与 CC0 PBR 材质。`
+        `欢迎抵达「白漫城」！全城角色、怪物、武器、建筑与植被已统一为风格化 .glb 体系，并开启 ACES + 选择性泛光渲染。`
       );
     } catch (err) {
       console.error('Failed to initialize showcase:', err);
@@ -1768,6 +1798,8 @@ export class ShowcaseEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.composer.setSize(w, h);
+    this.bloomPass.setSize(w, h);
   };
 
   private handleContextMenu = (e: MouseEvent): void => {
@@ -2017,7 +2049,7 @@ export class ShowcaseEngine {
 
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= rawDt;
-      this.renderer.render(this.scene, this.camera);
+      this.composer.render();
       return;
     }
 
@@ -2090,6 +2122,7 @@ export class ShowcaseEngine {
           aggroEnabled,
           heroStealthed,
           heroInSmoke,
+          cameraQuat: this.camera.quaternion,
           inTornado,
           navGrid: this.navGrid,
           worldBounds: this.hall?.bounds,
@@ -2182,7 +2215,7 @@ export class ShowcaseEngine {
 
     this.vfx.update(rawDt);
     this.skillVfx.update(rawDt);
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
 
     this.uiSyncAcc += rawDt;
     if (this.uiSyncAcc >= 0.085) {
@@ -2801,6 +2834,7 @@ export class ShowcaseEngine {
     for (const d of this.dummies) d.dispose();
     this.vfx.dispose();
     this.skillVfx.dispose();
+    this.composer.dispose();
     this.renderer.dispose();
     if (canvas.parentElement === this.container) {
       this.container.removeChild(canvas);

@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import type { NavBounds, NavBoxObstacle } from '../core/navigation/NavGrid';
 import { assetLoader } from './AssetLoader';
-import { createCityBuildingArchetypes } from './CityBuildingArchetypes';
+import { normalizeStaticGlb } from './AssetManifest';
+import {
+  createCityBuildingArchetypes,
+  preloadCityGlbBank,
+  type StylizedBuildingKey,
+} from './CityBuildingArchetypes';
 import type { NpcModelVariant } from './NpcActor';
 import { PbrMaterialLibrary } from './PbrMaterialLibrary';
 
@@ -245,6 +250,7 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
   let blossomPoints: THREE.Points | null = null;
 
   const pbr = new PbrMaterialLibrary();
+  const cityGlbs = await preloadCityGlbBank();
   const disposableGeos: THREE.BufferGeometry[] = [];
   const disposableMats: THREE.Material[] = [];
 
@@ -288,46 +294,45 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
   };
 
   // =========================================================================
-  // 1. Real 1K CC0 PBR Architectural Material Palette
+  // 1. Stylized Fantasy Warm Material Palette (Harmonized with Quaternius GLBs!)
   // =========================================================================
   const mat = {
-    cobblePlains: pbr.createMaterial({ key: 'cobble', repeatX: 36, repeatY: 36, tint: 0xe6e0d6, normalScale: 1.15, roughness: 0.9 }),
-    cobbleWind: pbr.createMaterial({ key: 'cobble', repeatX: 24, repeatY: 24, tint: 0xeee5d5, normalScale: 1.1, roughness: 0.88 }),
-    cobbleCloud: pbr.createMaterial({ key: 'cobble', repeatX: 11, repeatY: 11, tint: 0xf6eedf, normalScale: 1.0, roughness: 0.85 }),
-    cobbleRoad: pbr.createMaterial({ key: 'cobble', repeatX: 28, repeatY: 28, tint: 0xd8cbb8, normalScale: 1.15, roughness: 0.9 }),
-    cobbleSpoke: pbr.createMaterial({ key: 'cobble', repeatX: 2.4, repeatY: 6.2, tint: 0xdfd3c0, normalScale: 1.15, roughness: 0.88 }),
-    cobblePlaza: pbr.createMaterial({ key: 'cobble', repeatX: 6, repeatY: 6, tint: 0xeae1d2, normalScale: 1.1, roughness: 0.88 }),
-    cobbleStair: pbr.createMaterial({ key: 'cobble', repeatX: 2.6, repeatY: 0.45, tint: 0xe2d8c8, normalScale: 1.1, roughness: 0.88 }),
+    cobblePlains: pbr.createMaterial({ key: 'cobble', repeatX: 36, repeatY: 36, tint: 0xe6dcc9, normalScale: 0.36, roughness: 0.88 }),
+    cobbleWind: pbr.createMaterial({ key: 'cobble', repeatX: 24, repeatY: 24, tint: 0xede3cf, normalScale: 0.34, roughness: 0.86 }),
+    cobbleCloud: pbr.createMaterial({ key: 'cobble', repeatX: 11, repeatY: 11, tint: 0xf4ead8, normalScale: 0.3, roughness: 0.84 }),
+    cobbleRoad: pbr.createMaterial({ key: 'cobble', repeatX: 28, repeatY: 28, tint: 0xddd0bb, normalScale: 0.38, roughness: 0.88 }),
+    cobbleSpoke: pbr.createMaterial({ key: 'cobble', repeatX: 2.4, repeatY: 6.2, tint: 0xe2d6c2, normalScale: 0.36, roughness: 0.86 }),
+    cobblePlaza: pbr.createMaterial({ key: 'cobble', repeatX: 6, repeatY: 6, tint: 0xebe1cf, normalScale: 0.34, roughness: 0.86 }),
+    cobbleStair: pbr.createMaterial({ key: 'cobble', repeatX: 2.6, repeatY: 0.45, tint: 0xe5dac7, normalScale: 0.36, roughness: 0.86 }),
 
-    stoneWallBig: pbr.createMaterial({ key: 'stone_wall', repeatX: 48, repeatY: 1.4, tint: 0xd4d8de, normalScale: 1.35, roughness: 0.9 }),
-    stoneWallSeg: pbr.createMaterial({ key: 'stone_wall', repeatX: 1.6, repeatY: 2.4, tint: 0xd4d8de, normalScale: 1.35, roughness: 0.9 }),
-    stoneCliffWind: pbr.createMaterial({ key: 'stone_wall', repeatX: 42, repeatY: 2.2, tint: 0xc8ced6, normalScale: 1.4, roughness: 0.92 }),
-    stoneCliffCloud: pbr.createMaterial({ key: 'stone_wall', repeatX: 22, repeatY: 2.5, tint: 0xd2d8e0, normalScale: 1.35, roughness: 0.9 }),
-    stoneBuilding: pbr.createMaterial({ key: 'stone_wall', repeatX: 2.4, repeatY: 1.8, tint: 0xdde1e6, normalScale: 1.15, roughness: 0.88 }),
-    stoneDark: pbr.createMaterial({ key: 'stone_wall', repeatX: 2, repeatY: 1.6, tint: 0x8b95a3, normalScale: 1.25, roughness: 0.9 }),
-    stoneLight: pbr.createMaterial({ key: 'stone_wall', repeatX: 1.8, repeatY: 1.6, tint: 0xf2f4f7, normalScale: 0.75, roughness: 0.82 }),
+    stoneWallBig: pbr.createMaterial({ key: 'stone_wall', repeatX: 48, repeatY: 1.4, tint: 0xc9ced6, normalScale: 0.42, roughness: 0.86 }),
+    stoneWallSeg: pbr.createMaterial({ key: 'stone_wall', repeatX: 1.6, repeatY: 2.4, tint: 0xc9ced6, normalScale: 0.42, roughness: 0.86 }),
+    stoneCliffWind: pbr.createMaterial({ key: 'stone_wall', repeatX: 42, repeatY: 2.2, tint: 0xbfc6cf, normalScale: 0.44, roughness: 0.88 }),
+    stoneCliffCloud: pbr.createMaterial({ key: 'stone_wall', repeatX: 22, repeatY: 2.5, tint: 0xcbd1da, normalScale: 0.42, roughness: 0.86 }),
+    stoneBuilding: pbr.createMaterial({ key: 'stone_wall', repeatX: 2.4, repeatY: 1.8, tint: 0xd5dae1, normalScale: 0.36, roughness: 0.84 }),
+    stoneDark: pbr.createMaterial({ key: 'stone_wall', repeatX: 2, repeatY: 1.6, tint: 0x7c8798, normalScale: 0.42, roughness: 0.86 }),
+    stoneLight: pbr.createMaterial({ key: 'stone_wall', repeatX: 1.8, repeatY: 1.6, tint: 0xedeae3, normalScale: 0.28, roughness: 0.8 }),
 
-    plasterWarm: pbr.createMaterial({ key: 'plaster', repeatX: 2, repeatY: 1.5, tint: 0xf7efe1, normalScale: 0.75, roughness: 0.88 }),
-    plasterCream: pbr.createMaterial({ key: 'plaster', repeatX: 2, repeatY: 1.5, tint: 0xefe2cc, normalScale: 0.8, roughness: 0.88 }),
-    plasterSage: pbr.createMaterial({ key: 'plaster', repeatX: 2, repeatY: 1.5, tint: 0xe3e7dc, normalScale: 0.8, roughness: 0.88 }),
+    plasterWarm: pbr.createMaterial({ key: 'plaster', repeatX: 2, repeatY: 1.5, tint: 0xf4e8ce, normalScale: 0.25, roughness: 0.86 }),
+    plasterCream: pbr.createMaterial({ key: 'plaster', repeatX: 2, repeatY: 1.5, tint: 0xecdec0, normalScale: 0.25, roughness: 0.86 }),
+    plasterSage: pbr.createMaterial({ key: 'plaster', repeatX: 2, repeatY: 1.5, tint: 0xe2e6d5, normalScale: 0.25, roughness: 0.86 }),
 
-    timberDark: pbr.createMaterial({ key: 'timber', repeatX: 1.5, repeatY: 1.5, tint: 0x8f6b50, normalScale: 1.0, roughness: 0.85 }),
-    timberWarm: pbr.createMaterial({ key: 'timber', repeatX: 1.5, repeatY: 1.5, tint: 0xb88c68, normalScale: 0.95, roughness: 0.82 }),
+    timberDark: pbr.createMaterial({ key: 'timber', repeatX: 1.5, repeatY: 1.5, tint: 0x7c583d, normalScale: 0.36, roughness: 0.82 }),
+    timberWarm: pbr.createMaterial({ key: 'timber', repeatX: 1.5, repeatY: 1.5, tint: 0xa87c54, normalScale: 0.34, roughness: 0.8 }),
 
-    // ExtrudeGeometry uses world-meter UVs -> ~0.32 repeat/m gives crisp individual PBR roof slates & cedar shakes!
-    roofSlate: pbr.createMaterial({ key: 'roof_slate', repeatX: 0.34, repeatY: 0.34, tint: 0x7b93ad, normalScale: 1.35, roughness: 0.8, metalness: 0.08 }),
-    roofRoyal: pbr.createMaterial({ key: 'roof_slate', repeatX: 0.32, repeatY: 0.32, tint: 0x5584b8, normalScale: 1.3, roughness: 0.72, metalness: 0.14 }),
-    roofDarkGothic: pbr.createMaterial({ key: 'roof_slate', repeatX: 0.36, repeatY: 0.36, tint: 0x566078, normalScale: 1.3, roughness: 0.82, metalness: 0.1 }),
-    roofWood: pbr.createMaterial({ key: 'roof_wood', repeatX: 0.34, repeatY: 0.34, tint: 0xc99a78, normalScale: 1.3, roughness: 0.82 }),
-    roofTerracotta: pbr.createMaterial({ key: 'roof_wood', repeatX: 0.34, repeatY: 0.34, tint: 0xdf9572, normalScale: 1.25, roughness: 0.8 }),
-    // Conical/spherical tower roofs use 0..1 UVs -> repeat 3x2.5!
-    roofConeRoyal: pbr.createMaterial({ key: 'roof_slate', repeatX: 3.2, repeatY: 2.4, tint: 0x5584b8, normalScale: 1.25, roughness: 0.72, metalness: 0.14 }),
-    roofConeSlate: pbr.createMaterial({ key: 'roof_slate', repeatX: 3.0, repeatY: 2.2, tint: 0x7b93ad, normalScale: 1.25, roughness: 0.8, metalness: 0.08 }),
-    roofConeGothic: pbr.createMaterial({ key: 'roof_slate', repeatX: 3.0, repeatY: 2.4, tint: 0x566078, normalScale: 1.25, roughness: 0.82, metalness: 0.1 }),
+    // Matched directly to Quaternius Fantasy Village turquoise-slate & crimson-terracotta roofs!
+    roofSlate: pbr.createMaterial({ key: 'roof_slate', repeatX: 0.34, repeatY: 0.34, tint: 0x458b9e, normalScale: 0.42, roughness: 0.76, metalness: 0.08 }),
+    roofRoyal: pbr.createMaterial({ key: 'roof_slate', repeatX: 0.32, repeatY: 0.32, tint: 0x3b849c, normalScale: 0.4, roughness: 0.72, metalness: 0.12 }),
+    roofDarkGothic: pbr.createMaterial({ key: 'roof_slate', repeatX: 0.36, repeatY: 0.36, tint: 0x4f617a, normalScale: 0.42, roughness: 0.78, metalness: 0.1 }),
+    roofWood: pbr.createMaterial({ key: 'roof_wood', repeatX: 0.34, repeatY: 0.34, tint: 0xbf634d, normalScale: 0.42, roughness: 0.78 }),
+    roofTerracotta: pbr.createMaterial({ key: 'roof_wood', repeatX: 0.34, repeatY: 0.34, tint: 0xc95a46, normalScale: 0.4, roughness: 0.76 }),
+    roofConeRoyal: pbr.createMaterial({ key: 'roof_slate', repeatX: 3.2, repeatY: 2.4, tint: 0x3b849c, normalScale: 0.4, roughness: 0.72, metalness: 0.12 }),
+    roofConeSlate: pbr.createMaterial({ key: 'roof_slate', repeatX: 3.0, repeatY: 2.2, tint: 0x458b9e, normalScale: 0.4, roughness: 0.76, metalness: 0.08 }),
+    roofConeGothic: pbr.createMaterial({ key: 'roof_slate', repeatX: 3.0, repeatY: 2.4, tint: 0x4f617a, normalScale: 0.4, roughness: 0.78, metalness: 0.1 }),
 
-    grassLawn: pbr.createMaterial({ key: 'grass', repeatX: 22, repeatY: 22, tint: 0x99b884, normalScale: 0.9, roughness: 0.95 }),
-    tundraFloor: pbr.createMaterial({ key: 'grass', repeatX: 52, repeatY: 52, tint: 0xaab586, normalScale: 1.0, roughness: 0.96 }),
-    rockCliff: pbr.createMaterial({ key: 'rock', repeatX: 4, repeatY: 3, tint: 0xbac4d0, normalScale: 1.35, roughness: 0.94 }),
+    grassLawn: pbr.createMaterial({ key: 'grass', repeatX: 22, repeatY: 22, tint: 0x86ba60, normalScale: 0.32, roughness: 0.92 }),
+    tundraFloor: pbr.createMaterial({ key: 'grass', repeatX: 52, repeatY: 52, tint: 0x90b068, normalScale: 0.34, roughness: 0.94 }),
+    rockCliff: pbr.createMaterial({ key: 'rock', repeatX: 4, repeatY: 3, tint: 0xbfc8d4, normalScale: 0.48, roughness: 0.9 }),
 
     goldTrim: trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.34, metalness: 0.68 })),
     copperTrim: trackMat(new THREE.MeshStandardMaterial({ color: 0x3b8a84, roughness: 0.45, metalness: 0.42 })),
@@ -364,7 +369,7 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
         roughness: 0.2,
       })
     ),
-    arenaSand: trackMat(new THREE.MeshStandardMaterial({ color: 0xc9b48c, roughness: 0.95 })),
+    arenaSand: pbr.createMaterial({ key: 'cobble', repeatX: 5.5, repeatY: 5.5, tint: 0xd9c39b, normalScale: 0.24, roughness: 0.94 }),
     water: trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x0284c7,
@@ -548,18 +553,18 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     key: 'grass',
     repeatX: 1,
     repeatY: 1,
-    tint: 0x99b884,
-    normalScale: 0.9,
-    roughness: 0.95,
+    tint: 0x84ba5e,
+    normalScale: 0.32,
+    roughness: 0.92,
   });
 
   const ringCobbleMat = pbr.createMaterial({
     key: 'cobble',
     repeatX: 1,
     repeatY: 1,
-    tint: 0xdfd3c0,
-    normalScale: 1.15,
-    roughness: 0.88,
+    tint: 0xe2d7c5,
+    normalScale: 0.36,
+    roughness: 0.86,
   });
   applyOverlayOffset(ringCobbleMat, 1);
 
@@ -1025,75 +1030,73 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
   };
 
   /**
-   * Adds a warm flickering torch brazier or street lantern (budgeted PointLights for crisp 60fps!).
+   * Adds a stylized Quaternius medieval street torch (`Torch.glb`) mounted on a carved stone plinth.
    */
   const addBrazier = (x: number, y: number, z: number, withLight = false, scale = 1.0) => {
     const b = new THREE.Group();
     b.position.set(x, y, z);
-    const post = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.18 * scale, 0.3 * scale, 1.35 * scale, 8)),
+
+    const plinth = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.24 * scale, 0.34 * scale, 0.45 * scale, 8)),
       mat.stoneDark
     );
-    post.position.y = 0.675 * scale;
-    post.castShadow = true;
-    const bowl = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.42 * scale, 0.24 * scale, 0.32 * scale, 8)),
-      mat.ironDark
-    );
-    bowl.position.y = 1.44 * scale;
+    plinth.position.y = 0.225 * scale;
+    plinth.castShadow = true;
+    b.add(plinth);
+
+    const torchObj = cityGlbs.props.torch.clone(true);
+    normalizeStaticGlb(torchObj, { targetHeight: 1.95 * scale, centerXZ: true });
+    torchObj.position.y += 0.38 * scale;
+    b.add(torchObj);
+
     const flame = new THREE.Mesh(
-      trackGeo(new THREE.ConeGeometry(0.24 * scale, 0.6 * scale, 6)),
-      trackMat(
-        new THREE.MeshBasicMaterial({ color: 0xffaa33 })
-      )
+      trackGeo(new THREE.SphereGeometry(0.18 * scale, 8, 6)),
+      trackMat(new THREE.MeshBasicMaterial({ color: 0xffb347 }))
     );
-    flame.position.y = 1.82 * scale;
-    b.add(post, bowl, flame);
+    flame.position.y = 2.15 * scale;
+    b.add(flame);
 
     if (withLight) {
       const light = new THREE.PointLight(0xffa94d, 10, 16, 1.5);
-      light.position.y = 2.1 * scale;
+      light.position.y = 2.35 * scale;
       b.add(light);
       torches.push({ light, flame, baseIntensity: 10, phase: Math.random() * Math.PI * 2 });
     }
     group.add(b);
   };
 
+  /**
+   * Stylized Quaternius Nature Tree (`Pine_Tree.glb` & `Common_Tree.glb` alternating with lush bushes!).
+   */
+  let treeSeed = 0;
   const addNordicPine = (x: number, z: number, scale = 1.0) => {
     const y = getGrandCityHeightAt(x, z);
-    const tree = new THREE.Group();
-    tree.position.set(x, y, z);
-    const trunk = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.18 * scale, 0.32 * scale, 1.9 * scale, 8)),
-      mat.timberDark
-    );
-    trunk.position.y = 0.95 * scale;
-    trunk.castShadow = true;
-    tree.add(trunk);
+    const idx = treeSeed++;
+    const useCommon = idx % 3 === 1;
+    const tree = (useCommon ? cityGlbs.nature.commonTree : cityGlbs.nature.pineTree).clone(true);
+    normalizeStaticGlb(tree, { targetHeight: (useCommon ? 9.6 : 10.6) * scale, centerXZ: true });
 
-    const tiers = [
-      { r: 1.75, h: 2.3, y: 2.4, m: mat.pineLeaf },
-      { r: 1.38, h: 2.1, y: 3.7, m: mat.pineLeafLight },
-      { r: 0.95, h: 1.8, y: 4.9, m: mat.pineLeaf },
-      { r: 0.52, h: 1.3, y: 5.9, m: mat.pineLeafLight },
-    ];
-    for (const t of tiers) {
-      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(t.r * scale, t.h * scale, 9)), t.m);
-      cone.position.y = t.y * scale;
-      cone.castShadow = true;
-      tree.add(cone);
+    const wrapper = new THREE.Group();
+    wrapper.position.set(x, y - 0.12, z);
+    wrapper.rotation.y = (idx * 1.618) % (Math.PI * 2);
+    wrapper.add(tree);
+
+    // Flowering bush tucked organically around tree roots!
+    if (idx % 2 === 0) {
+      const bush = (idx % 4 === 0 ? cityGlbs.nature.bushFlowers : cityGlbs.nature.bushBerries).clone(true);
+      normalizeStaticGlb(bush, { targetHeight: 1.35 * scale, centerXZ: true });
+      bush.position.set(1.55 * scale, 0.05, 0.85 * scale);
+      bush.rotation.y = idx * 0.9;
+      wrapper.add(bush);
     }
-    group.add(tree);
+    group.add(wrapper);
   };
 
   /**
-   * High-poly sculpted Nordic half-timbered building factory:
-   * - Stone foundation with 4 corner quoins
-   * - Ground floor plaster + full oak timber framing
-   * - Optional cantilevered 2nd-story jetty supported by oak corbel brackets
-   * - Recessed glowing mullioned windows with side shutters & flower boxes
-   * - Arched portico door + warm entrance lantern
-   * - Exact ExtrudeGeometry roof + protruding roof dormer window + stepped stone chimney!
+   * Unified Quaternius Fantasy Village `.glb` Landmark House Factory:
+   * Automatically picks the iconic Quaternius Fantasy Village `.glb` matching each Whiterun landmark
+   * (`Blacksmith`, `Inn`, `Barracks`, `Stable`, `House_1`, `House_2`) while keeping every enterable
+   * golden DoorHook and tight rotated collider cleanly aligned!
    */
   const buildDetailedNordicHouse = (opts: {
     x: number;
@@ -1118,189 +1121,56 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
       quickAction?: BuildingDoorHook['quickAction'];
     };
   }) => {
-    const y = getGrandCityHeightAt(opts.x, opts.z);
-    const house = new THREE.Group();
-    house.position.set(opts.x, y, opts.z);
-    house.rotation.y = opts.yaw;
+    const hookId = opts.doorHook?.id ?? '';
+    let key: StylizedBuildingKey = 'house1';
+    let tintHex: number | undefined;
+    let footprint = Math.max(opts.w, opts.d) * 1.04;
 
-    const rMat = opts.roofMat ?? mat.roofWood;
-    const pMat = opts.plasterMat ?? mat.plasterWarm;
-    const isTwo = opts.twoStory ?? true;
-    const plinthH = 0.95;
-
-    // 1. Stone foundation plinth + 4 protruding corner quoins
-    const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(opts.w + 0.36, plinthH, opts.d + 0.36)), mat.stoneDark);
-    plinth.position.y = plinthH * 0.5;
-    plinth.castShadow = true;
-    plinth.receiveShadow = true;
-    house.add(plinth);
-
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const quoin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.55, plinthH + 0.14, 0.55)), mat.stoneLight);
-        quoin.position.set(sx * (opts.w * 0.5 + 0.06), (plinthH + 0.14) * 0.5, sz * (opts.d * 0.5 + 0.06));
-        house.add(quoin);
-      }
+    if (hookId === 'door_warmaidens') {
+      key = 'blacksmith';
+      footprint = 12.2;
+    } else if (hookId === 'door_bannered_mare') {
+      key = 'inn';
+      footprint = 13.6;
+    } else if (hookId === 'door_north_barracks') {
+      key = 'barracks';
+      footprint = 13.2;
+    } else if (hookId === 'door_east_stables') {
+      key = 'stable';
+      footprint = 12.4;
+    } else if (hookId === 'door_alchemy_shop') {
+      key = 'house2';
+      footprint = 10.0;
+      tintHex = 0xe8f5e9;
+    } else if (hookId === 'door_breezehome') {
+      key = 'house1';
+      footprint = 10.8;
+    } else if (hookId === 'door_commerce_guild') {
+      key = 'inn';
+      footprint = 11.4;
+      tintHex = 0xefe9dc;
+    } else if (hookId === 'door_noble_manor') {
+      key = 'inn';
+      footprint = 11.8;
+      tintHex = 0xe5ecf4;
+    } else if (hookId === 'door_rangers_lodge') {
+      key = 'sawmill';
+      footprint = 10.6;
+    } else {
+      key = 'house2';
     }
 
-    // 2. Ground story walls + corner oak timbers
-    const floor1H = isTwo ? opts.h * 0.52 : opts.h;
-    const body1 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(opts.w, floor1H, opts.d)), pMat);
-    body1.position.y = plinthH + floor1H * 0.5;
-    body1.castShadow = true;
-    body1.receiveShadow = true;
-    house.add(body1);
+    const { size } = arch.buildGlbLandmark({
+      key,
+      x: opts.x,
+      z: opts.z,
+      yaw: opts.yaw,
+      targetFootprint: footprint,
+      tintHex,
+    });
 
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, floor1H, 0.32)), mat.timberDark);
-        post.position.set(sx * (opts.w * 0.5), plinthH + floor1H * 0.5, sz * (opts.d * 0.5));
-        house.add(post);
-      }
-    }
-
-    // 3. Cantilevered 2nd-story timber jetty + sculpted corbels
-    let topWallY = plinthH + floor1H;
-    let upperW = opts.w;
-    let upperD = opts.d;
-    if (isTwo) {
-      const floor2H = opts.h * 0.48;
-      upperW = opts.w + 0.68;
-      upperD = opts.d + 0.68;
-
-      const beltBeam = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(upperW + 0.12, 0.28, upperD + 0.12)),
-        mat.timberDark
-      );
-      beltBeam.position.y = topWallY + 0.1;
-      house.add(beltBeam);
-
-      // Supporting wooden corbel brackets beneath the front & back overhangs
-      const corbelCount = Math.max(3, Math.floor(opts.w / 2.2));
-      for (let i = 0; i < corbelCount; i++) {
-        const cx = -opts.w * 0.42 + (i / Math.max(1, corbelCount - 1)) * (opts.w * 0.84);
-        for (const sz of [-1, 1]) {
-          const corbel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.55, 0.48)), mat.timberDark);
-          corbel.position.set(cx, topWallY - 0.18, sz * (opts.d * 0.5 + 0.15));
-          house.add(corbel);
-        }
-      }
-
-      const body2 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(upperW, floor2H, upperD)), pMat);
-      body2.position.y = topWallY + floor2H * 0.5;
-      body2.castShadow = true;
-      body2.receiveShadow = true;
-      house.add(body2);
-
-      // Vertical half-timber studs on 2nd story
-      for (const sx of [-1, 0, 1]) {
-        for (const sz of [-1, 1]) {
-          const stud = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, floor2H, 0.24)), mat.timberDark);
-          stud.position.set(sx * (upperW * 0.48), topWallY + floor2H * 0.5, sz * (upperD * 0.5));
-          house.add(stud);
-        }
-      }
-      topWallY += floor2H;
-    }
-
-    // 4. Exact pitched gable roof + ridge beam + roof dormer window + stepped chimney
-    const roofH = Math.max(2.3, upperD * 0.52);
-    const roof = new THREE.Mesh(createGableRoofGeo(upperD + 1.4, roofH, upperW + 1.25), rMat);
-    roof.rotation.y = Math.PI / 2;
-    roof.position.y = topWallY;
-    roof.castShadow = true;
-    roof.receiveShadow = true;
-    house.add(roof);
-
-    const ridge = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(upperW + 1.6, 0.28, 0.3)), mat.timberDark);
-    ridge.position.y = topWallY + roofH + 0.05;
-    house.add(ridge);
-
-    // Decorative roof dormer window facing +Z front!
-    const dormer = new THREE.Group();
-    dormer.position.set(0, topWallY + roofH * 0.36, upperD * 0.28);
-    const dBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 1.35, 1.5)), pMat);
-    const dRoof = new THREE.Mesh(createGableRoofGeo(2.2, 0.95, 1.8), rMat);
-    dRoof.position.y = 0.68;
-    const dPane = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.85, 0.14)), mat.windowGlow);
-    dPane.position.set(0, 0.05, 0.74);
-    dormer.add(dBox, dRoof, dPane);
-    house.add(dormer);
-
-    // Stepped stone chimney
-    const chim = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.15, roofH + 1.65, 1.15)),
-      mat.stoneBuilding
-    );
-    chim.position.set(upperW * 0.3, topWallY + (roofH + 0.6) * 0.5, -upperD * 0.18);
-    chim.castShadow = true;
-    house.add(chim);
-
-    // 5. Recessed glowing shuttered windows (front & sides)
-    const addWindow = (wx: number, wy: number, wz: number, rotY = 0) => {
-      const wg = new THREE.Group();
-      wg.position.set(wx, wy, wz);
-      wg.rotation.y = rotY;
-      const frame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.22, 1.28, 0.16)), mat.timberDark);
-      const glass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.92, 0.98, 0.2)), mat.windowGlow);
-      const mullV = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 1.0, 0.23)), mat.timberDark);
-      const mullH = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.94, 0.08, 0.23)), mat.timberDark);
-      const sill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.42, 0.16, 0.34)), mat.stoneLight);
-      sill.position.y = -0.66;
-      // Side shutters
-      for (const s of [-1, 1]) {
-        const shut = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.36, 1.16, 0.1)), mat.timberWarm);
-        shut.position.set(s * 0.76, 0, 0.04);
-        wg.add(shut);
-      }
-      wg.add(frame, glass, mullV, mullH, sill);
-      house.add(wg);
-    };
-
-    const f1WinY = plinthH + floor1H * 0.52;
-    addWindow(-opts.w * 0.29, f1WinY, opts.d * 0.5 + 0.04);
-    addWindow(opts.w * 0.29, f1WinY, opts.d * 0.5 + 0.04);
-    if (isTwo) {
-      const f2WinY = plinthH + floor1H + opts.h * 0.24;
-      addWindow(-upperW * 0.28, f2WinY, upperD * 0.5 + 0.04);
-      addWindow(0, f2WinY, upperD * 0.5 + 0.04);
-      addWindow(upperW * 0.28, f2WinY, upperD * 0.5 + 0.04);
-    }
-    addWindow(opts.w * 0.5 + 0.04, f1WinY, 0, Math.PI / 2);
-    addWindow(-opts.w * 0.5 - 0.04, f1WinY, 0, -Math.PI / 2);
-
-    // 6. Arched front timber-and-stone entrance portico (+Z face)
-    const porch = new THREE.Group();
-    porch.position.set(0, 0, opts.d * 0.5 + 0.45);
-    const step = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 0.36, 1.35)), mat.stoneLight);
-    step.position.y = 0.18;
-    const doorSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 2.35, 0.26)), mat.timberDark);
-    doorSlab.position.set(0, 1.52, -0.35);
-    const doorArch = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.76, 0.76, 0.32, 12)), mat.stoneLight);
-    doorArch.rotation.x = Math.PI / 2;
-    doorArch.position.set(0, 2.55, -0.32);
-    const porchRoof = new THREE.Mesh(createGableRoofGeo(2.8, 0.95, 1.45), rMat);
-    porchRoof.position.set(0, 2.85, 0.15);
-    for (const sx of [-1.15, 1.15]) {
-      const pCol = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 2.6, 0.24)), mat.timberDark);
-      pCol.position.set(sx, 1.55, 0.55);
-      porch.add(pCol);
-    }
-    porch.add(step, doorSlab, doorArch, porchRoof);
-    house.add(porch);
-
-    if (opts.bannerColor) {
-      const ban = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.85, 2.1, 0.08)), opts.bannerColor);
-      ban.position.set(opts.w * 0.34, topWallY - 0.9, upperD * 0.5 + 0.12);
-      house.add(ban);
-    }
-
-    group.add(house);
-    addRotatedBoxCollider(opts.x, opts.z, opts.w + 0.6, opts.d + 0.9, opts.yaw);
-
-    // Optional clickable enterable door hook right outside the front porch (+Z local)!
     if (opts.doorHook) {
-      const distOut = opts.d * 0.5 + 2.05;
+      const distOut = Math.max(opts.d * 0.5, size.z * 0.5) + 1.85;
       const dx = opts.x + Math.sin(opts.yaw) * distOut;
       const dz = opts.z + Math.cos(opts.yaw) * distOut;
       registerBuildingDoorHook({
@@ -1312,17 +1182,21 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     }
   };
 
-  // Initialize 8 Diverse Non-Enterable Background Architectural Archetypes
-  const arch = createCityBuildingArchetypes({
-    group,
-    mat,
-    trackGeo,
-    getHeightAt: getGrandCityHeightAt,
-    addRotatedBoxCollider,
-    addBoxCollider,
-    createGableRoofGeo,
-    windmillBlades,
-  });
+  // Initialize Unified Quaternius Stylized Building Archetypes
+  const arch = createCityBuildingArchetypes(
+    {
+      group,
+      mat,
+      trackGeo,
+      trackMat,
+      getHeightAt: getGrandCityHeightAt,
+      addRotatedBoxCollider,
+      addBoxCollider,
+      createGableRoofGeo,
+      windmillBlades,
+    },
+    cityGlbs
+  );
 
   // =========================================================================
   // 5. TIER 3 — MONT-SAINT-MICHEL × GREEK TEMPLE PRONAOS DRAGONSREACH CITADEL
@@ -1778,142 +1652,78 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     gGrp.add(poolWater);
     waterMeshes.push(poolWater);
 
-    // Central raised island & towering 18.5m Ancient Botanical Skyrim Gildergreen Sacred Tree!
+    // Central raised island & towering 18.5m Quaternius Stylized Ancient Blossom Gildergreen Tree!
     const island = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.65, 3.15, 1.35, 20)), mat.stoneLight);
     island.position.y = 0.68;
     gGrp.add(island);
 
-    // Massive tapering ancient bark trunk + 6 buttress roots gripping the marble island
-    const lowerTrunk = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.05, 1.75, 5.2, 12)), mat.timberDark);
-    lowerTrunk.position.y = 3.5;
-    lowerTrunk.castShadow = true;
-    const upperTrunk = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.65, 1.08, 5.0, 10)), mat.timberDark);
-    upperTrunk.position.set(0.18, 8.2, -0.1);
-    upperTrunk.rotation.z = -0.06;
-    upperTrunk.castShadow = true;
-    gGrp.add(lowerTrunk, upperTrunk);
-
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const root = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.56, 2.8, 7)), mat.timberDark);
-      root.position.set(Math.cos(a) * 1.45, 1.5, Math.sin(a) * 1.45);
-      root.rotation.z = Math.cos(a) * 0.62;
-      root.rotation.x = -Math.sin(a) * 0.62;
-      gGrp.add(root);
-    }
-
-    // 7 Sweeping gnarled primary limbs + 14 secondary branches reaching up to 14m tall!
-    const branchTips: Array<[number, number, number, number]> = [
-      [0, 15.8, 0, 4.4],
-      [0, 17.4, 0, 3.3],
-    ];
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2 + 0.25;
-      const reach = 3.8 + (i % 2) * 1.1;
-      const baseH = 7.4 + (i % 3) * 1.1;
-      const limb = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.22, 0.48, 5.8, 8)), mat.timberDark);
-      limb.position.set(Math.cos(a) * (reach * 0.52), baseH + 1.5, Math.sin(a) * (reach * 0.52));
-      limb.rotation.z = -Math.cos(a) * 0.78;
-      limb.rotation.x = Math.sin(a) * 0.78;
-      limb.castShadow = true;
-      gGrp.add(limb);
-
-      const tipX = Math.cos(a) * (reach + 1.5);
-      const tipY = baseH + 3.4;
-      const tipZ = Math.sin(a) * (reach + 1.5);
-      branchTips.push([tipX, tipY, tipZ, 3.4]);
-
-      // Secondary upper fork
-      const a2 = a + 0.34;
-      const subLimb = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.26, 3.8, 7)), mat.timberDark);
-      subLimb.position.set(Math.cos(a2) * (reach * 0.68), baseH + 3.6, Math.sin(a2) * (reach * 0.68));
-      subLimb.rotation.z = -Math.cos(a2) * 0.52;
-      subLimb.rotation.x = Math.sin(a2) * 0.52;
-      gGrp.add(subLimb);
-      branchTips.push([Math.cos(a2) * (reach * 0.85), baseH + 5.2, Math.sin(a2) * (reach * 0.85), 3.1]);
-    }
-
-    // Procedural high-resolution alpha-cutout botanical leaf-and-blossom frond card texture!
-    const createFoliageCardMat = (palette: [string, string, string]) => {
-      const cv = document.createElement('canvas');
-      cv.width = 256;
-      cv.height = 256;
-      const ctx = cv.getContext('2d');
-      if (ctx) {
-        ctx.clearRect(0, 0, 256, 256);
-        // Fine dark woody twigs radiating inside the leaf card
-        ctx.strokeStyle = '#3b2416';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(128, 240);
-        ctx.lineTo(128, 42);
-        ctx.moveTo(128, 175);
-        ctx.lineTo(54, 96);
-        ctx.moveTo(128, 165);
-        ctx.lineTo(202, 88);
-        ctx.moveTo(128, 118);
-        ctx.lineTo(74, 58);
-        ctx.moveTo(128, 112);
-        ctx.lineTo(186, 56);
-        ctx.stroke();
-
-        // Crisp individual layered botanical leaves & sakura-gold blossoms (zero cotton-candy blobs!)
-        for (let k = 0; k < 135; k++) {
-          const ang = (k * 2.39996) % (Math.PI * 2);
-          const dist = Math.sqrt(k / 135) * 102;
-          const lx = 128 + Math.cos(ang) * dist;
-          const ly = 122 + Math.sin(ang) * dist * 0.88;
-          ctx.save();
-          ctx.translate(lx, ly);
-          ctx.rotate(ang + (k % 5) * 0.4);
-          ctx.fillStyle = palette[k % 3];
-          ctx.beginPath();
-          ctx.ellipse(0, 0, 11 + (k % 5), 5.5 + (k % 3), 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+    const gilderTree = cityGlbs.nature.gildergreenTree.clone(true);
+    // Keep authored trunk pivot centered (`centerXZ: false`) so trunk base sits dead-center on the marble island!
+    normalizeStaticGlb(gilderTree, { targetHeight: 18.2, centerXZ: false });
+    gilderTree.position.y = 1.05;
+    // Preserve warm natural woody bark while tinting ONLY the blossom foliage luminous sakura-gold for Bloom!
+    gilderTree.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.material) return;
+      const remap = (origMat: THREE.Material) => {
+        const cloned = origMat.clone();
+        if ((cloned as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+          const std = cloned as THREE.MeshStandardMaterial;
+          const lower = `${m.name} ${std.name}`.toLowerCase();
+          const isBark =
+            lower.includes('bark') ||
+            lower.includes('trunk') ||
+            lower.includes('wood') ||
+            lower.includes('branch');
+          const isFoliage =
+            !isBark &&
+            (lower.includes('leaf') ||
+              lower.includes('leaves') ||
+              lower.includes('foliage') ||
+              std.alphaTest > 0 ||
+              std.color.r > std.color.g * 1.32);
+          if (isFoliage) {
+            std.color.setHex(0xffb8cf);
+            std.emissive.setHex(0xf59e0b);
+            std.emissiveIntensity = 0.48;
+          } else if (isBark) {
+            std.color.setHex(0x8c6d56);
+            std.emissive.setHex(0x000000);
+            std.emissiveIntensity = 0;
+          }
         }
-      }
-      const tex = new THREE.CanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return trackMat(
-        new THREE.MeshStandardMaterial({
-          map: tex,
-          alphaTest: 0.42,
-          side: THREE.DoubleSide,
-          roughness: 0.78,
-          metalness: 0.02,
-        })
-      );
-    };
-
-    const foliageMats = [
-      createFoliageCardMat(['#d9778c', '#f2b8c6', '#a8556a']), // Rich sakura crimson-rose
-      createFoliageCardMat(['#d49b38', '#e8c468', '#b57b24']), // Sunlit autumn Gildergreen gold
-      createFoliageCardMat(['#4e7a48', '#d98a9c', '#c99c4a']), // Deep sage-blossom natural foliage
-    ];
-    const cardGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
-
-    // Populate 6 intersecting crossed foliage cards around every branch tip (~96 natural leafy fronds!)
-    branchTips.forEach(([bx, by, bz, sz], bIdx) => {
-      for (let c = 0; c < 6; c++) {
-        const fMat = foliageMats[(bIdx + c) % foliageMats.length];
-        const card = new THREE.Mesh(cardGeo, fMat);
-        const ca = (c / 6) * Math.PI * 2 + bIdx * 0.7;
-        card.position.set(
-          bx + Math.cos(ca) * (sz * 0.24),
-          by + ((c % 3) - 1) * (sz * 0.16),
-          bz + Math.sin(ca) * (sz * 0.24)
-        );
-        card.scale.set(sz * 1.15, sz * 0.92, 1);
-        card.rotation.set(
-          (c % 2 === 0 ? 0.32 : -0.28) + (bIdx % 3) * 0.08,
-          ca,
-          ((c % 3) - 1) * 0.22
-        );
-        card.castShadow = true;
-        gGrp.add(card);
-      }
+        return cloned;
+      };
+      m.material = Array.isArray(m.material) ? m.material.map(remap) : remap(m.material);
     });
+    gGrp.add(gilderTree);
+
+    // Warm golden sanctuary lantern light illuminating Gildergreen's blossom canopy!
+    const gilderLight = new THREE.PointLight(0xfde68a, 14, 24, 1.4);
+    gilderLight.position.set(0, 10.5, 0);
+    gGrp.add(gilderLight);
+
+    // Lush flowering bushes framing both the sacred island & the surrounding Gildergreen plaza rim!
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
+      const fb = cityGlbs.nature.bushFlowers.clone(true);
+      normalizeStaticGlb(fb, { targetHeight: 1.4, centerXZ: true });
+      fb.position.set(Math.cos(a) * 2.1, 1.2, Math.sin(a) * 2.1);
+      fb.rotation.y = a;
+      gGrp.add(fb);
+    }
+    for (const [bx, bz] of [
+      [-8.8, -5.2],
+      [8.8, -5.2],
+      [-9.2, 5.4],
+      [9.2, 5.4],
+    ]) {
+      const pf = cityGlbs.nature.bushFlowers.clone(true);
+      normalizeStaticGlb(pf, { targetHeight: 1.55, centerXZ: true });
+      pf.position.set(bx, 0, bz);
+      pf.rotation.y = bx * 0.4;
+      gGrp.add(pf);
+    }
 
     // 6 graceful marble colonnade pillars framing the East & West arcs of the pool
     for (const deg of [-35, 0, 35, 145, 180, 215]) {
@@ -1936,14 +1746,30 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     }
     const pGeo = trackGeo(new THREE.BufferGeometry());
     pGeo.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
+    // Soft round glowing petal sprite texture (replaces raw white square points!)
+    const petalCv = document.createElement('canvas');
+    petalCv.width = 32;
+    petalCv.height = 32;
+    const pctx = petalCv.getContext('2d');
+    if (pctx) {
+      const gr = pctx.createRadialGradient(16, 16, 2, 16, 16, 14);
+      gr.addColorStop(0, 'rgba(255, 224, 240, 1)');
+      gr.addColorStop(0.55, 'rgba(251, 182, 206, 0.85)');
+      gr.addColorStop(1, 'rgba(251, 182, 206, 0)');
+      pctx.fillStyle = gr;
+      pctx.fillRect(0, 0, 32, 32);
+    }
+    const petalTex = new THREE.CanvasTexture(petalCv);
+    petalTex.colorSpace = THREE.SRGBColorSpace;
     blossomPoints = new THREE.Points(
       pGeo,
       trackMat(
         new THREE.PointsMaterial({
-          color: 0xfbcfe8,
-          size: 0.24,
+          map: petalTex,
+          color: 0xffd1e6,
+          size: 0.34,
           transparent: true,
-          opacity: 0.88,
+          opacity: 0.9,
           depthWrite: false,
         })
       )
@@ -2088,24 +1914,36 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     stoneRing.position.y = 0.105;
     aGrp.add(stoneRing);
 
-    // Blazing Skyforge Eagle Monument perched on the outer rim (-Z away from center)
-    const forgeBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.4, 1.8, 2.6)), mat.stoneDark);
-    forgeBase.position.set(0, 0.9, -7.8);
-    const forgeFire = new THREE.Mesh(
-      trackGeo(new THREE.ConeGeometry(0.95, 1.6, 7)),
-      trackMat(new THREE.MeshBasicMaterial({ color: 0xf97316 }))
+    // Blazing Skyforge Eagle Monument & Sculpted Glowing Ember Hearth perched on the outer rim!
+    const forgeBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.4, 1.5, 2.6)), mat.stoneDark);
+    forgeBase.position.set(0, 0.75, -7.9);
+    const forgeBowl = cityGlbs.props.cauldron.clone(true);
+    normalizeStaticGlb(forgeBowl, { targetHeight: 1.15, centerXZ: true });
+    forgeBowl.position.set(0, 1.48, -7.9);
+    const emberCore = new THREE.Mesh(
+      trackGeo(new THREE.DodecahedronGeometry(0.52, 0)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfef08a,
+          emissive: 0xf97316,
+          emissiveIntensity: 2.2,
+          roughness: 0.2,
+        })
+      )
     );
-    forgeFire.position.set(0, 2.45, -7.8);
-    const eagleArch = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.4, 0.34, 8, 18, Math.PI)), mat.stoneLight);
-    eagleArch.position.set(0, 2.2, -8.3);
-    aGrp.add(forgeBase, forgeFire, eagleArch);
+    emberCore.position.set(0, 2.48, -7.9);
+    const forgeGlow = new THREE.PointLight(0xff9233, 12, 16, 1.5);
+    forgeGlow.position.set(0, 3.0, -7.6);
+    const eagleArch = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.45, 0.34, 8, 18, Math.PI)), mat.stoneLight);
+    eagleArch.position.set(0, 2.1, -8.35);
+    aGrp.add(forgeBase, forgeBowl, emberCore, forgeGlow, eagleArch);
 
-    // 4 Corner Arena Torch Pillars
-    for (const deg of [45, 135, 225, 315]) {
+    // 4 Corner Arena Torch Pillars pushed cleanly outside the ring kerb so they never block Hero view!
+    for (const deg of [35, 145, 225, 325]) {
       const a = (deg * Math.PI) / 180;
-      const bx = arenaCenter.x + Math.cos(a) * 7.8;
-      const bz = arenaCenter.z + Math.sin(a) * 7.8;
-      addBrazier(bx, TIER_2_Y, bz, deg === 45 || deg === 225, 1.05);
+      const bx = arenaCenter.x + Math.cos(a) * 8.65;
+      const bz = arenaCenter.z + Math.sin(a) * 8.65;
+      addBrazier(bx, TIER_2_Y, bz, deg === 35 || deg === 225, 1.0);
     }
 
     group.add(aGrp);
@@ -2695,9 +2533,8 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
   const forgeAnvilPos = plainsSlot(67.5, 81.5);
   addBrazier(forgeAnvilPos.x, TIER_1_Y, forgeAnvilPos.z, true, 1.15);
 
-  // 2. Central Market Square (+55° — 6 colorful merchant stalls flanking a carved stone town well!)
+  // 2. Central Market Square (+55° — 6 Quaternius striped MarketStands flanking a sculpted stone Well & Cart!)
   const buildCentralMarket = () => {
-    const stallMats = [mat.crimson, mat.royalBlue, mat.emeraldCloth, mat.amberCloth, mat.purpleCloth, mat.crimson];
     const stallSpecs: Array<{ deg: number; r: number }> = [
       { deg: 64.0, r: 86.2 },
       { deg: 61.2, r: 83.6 },
@@ -2711,44 +2548,33 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
       const st = new THREE.Group();
       st.position.set(x, TIER_1_Y, z);
       st.rotation.y = yaw;
-      const counter = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.2, 1.05, 1.6)), mat.timberWarm);
-      counter.position.y = 0.525;
-      counter.castShadow = true;
-      for (const sx of [-1.45, 1.45]) {
-        for (const sz of [-0.68, 0.68]) {
-          const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 2.6, 0.14)), mat.timberDark);
-          post.position.set(sx, 1.3, sz);
-          st.add(post);
-        }
-      }
-      const canopy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.6, 0.18, 2.2)), stallMats[i]);
-      canopy.position.set(0, 2.68, 0);
-      canopy.rotation.x = 0.2;
-      canopy.castShadow = true;
-      st.add(counter, canopy);
+      const booth = (i % 2 === 0 ? cityGlbs.props.marketStand1 : cityGlbs.props.marketStand2).clone(true);
+      normalizeStaticGlb(booth, { targetHeight: 3.05, centerXZ: true });
+      st.add(booth);
       group.add(st);
       addBoxCollider(x, z, 1.7, 1.2);
     }
 
-    // Market Stone Well centered cleanly in the open central alcove between stall wings (+55.0°, r = 84.8)
+    // Quaternius Stone Well centered cleanly in the open central market alcove (+55.0°, r = 84.8)
     const wellPos = plainsSlot(55.0, 84.8);
     const wGrp = new THREE.Group();
     wGrp.position.set(wellPos.x, TIER_1_Y, wellPos.z);
-    const wBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.4, 1.55, 1.1, 14)), mat.stoneBuilding);
-    wBase.position.y = 0.55;
-    const wWater = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(1.15, 14)), mat.water);
-    wWater.rotation.x = -Math.PI / 2;
-    wWater.position.y = 0.95;
-    const wRoof = new THREE.Mesh(createGableRoofGeo(2.8, 1.15, 2.4), mat.roofWood);
-    wRoof.position.y = 2.65;
-    for (const sx of [-1.05, 1.05]) {
-      const p = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 2.6, 0.18)), mat.timberDark);
-      p.position.set(sx, 1.4, 0);
-      wGrp.add(p);
-    }
-    wGrp.add(wBase, wWater, wRoof);
+    wGrp.rotation.y = wellPos.yaw;
+    const wellMesh = cityGlbs.props.well.clone(true);
+    normalizeStaticGlb(wellMesh, { targetHeight: 3.35, centerXZ: true });
+    wGrp.add(wellMesh);
     group.add(wGrp);
     addBoxCollider(wellPos.x, wellPos.z, 1.5, 1.5);
+
+    // Striped Wooden Merchant Cart parked cleanly beside the market entrance (+43.5°, r = 84.2)
+    const cartPos = plainsSlot(43.5, 84.2);
+    const cartGrp = new THREE.Group();
+    cartGrp.position.set(cartPos.x, TIER_1_Y, cartPos.z);
+    cartGrp.rotation.y = cartPos.yaw + 0.45;
+    const cartMesh = cityGlbs.props.cart.clone(true);
+    normalizeStaticGlb(cartMesh, { targetHeight: 2.35, centerXZ: true });
+    cartGrp.add(cartMesh);
+    group.add(cartGrp);
   };
   buildCentralMarket();
 
@@ -3140,37 +2966,59 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     addRoadsidePine(deg, rr, sc);
   }
 
-  // Plains Ring Roadside Pines: tucked strictly in the garden pockets between outer buildings (r = 84.5m)!
+  // Plains Ring Roadside Pines: tucked strictly in open garden pockets between outer buildings (zero wall/eave clipping!)
   const plainsRoadsidePines: Array<[number, number, number]> = [
-    [44, 84.5, 1.1],
-    [29, 84.5, 1.05],
-    [16, 84.5, 1.05],
-    [-20, 84.5, 1.1],
-    [-34, 84.5, 1.1],
-    [-48, 84.5, 1.1],
-    [-63, 84.5, 1.05],
-    [-116, 84.5, 1.1],
-    [-131, 84.5, 1.1],
-    [-146, 84.5, 1.05],
-    [-160, 84.5, 1.1],
-    [159, 84.5, 1.1],
-    [144, 84.5, 1.1],
-    [130, 84.5, 1.1],
-    [115, 84.5, 1.05],
+    [29, 86.2, 1.05],
+    [16, 86.2, 1.05],
+    [-20, 86.2, 1.1],
+    [-34, 86.2, 1.1],
+    [-48, 86.2, 1.1],
+    [-63, 86.2, 1.05],
+    [-116, 86.2, 1.1],
+    [-131, 86.2, 1.1],
+    [-146, 86.2, 1.05],
+    [-160, 86.2, 1.1],
+    [159, 86.2, 1.1],
+    [144, 86.2, 1.1],
+    [130, 86.2, 1.1],
+    [115, 86.2, 1.05],
   ];
   for (const [deg, rr, sc] of plainsRoadsidePines) {
     addRoadsidePine(deg, rr, sc);
   }
 
+  // Stylized Nature Shrubs, Wildflower Bushes, Grass Tufts & Mossy Rocks lining lawns & cliff toes!
+  const gardenAccents: Array<[number, number, 'bushFlowers' | 'bushBerries' | 'rockLarge' | 'grassTuft', number]> = [
+    [-11.5, 69.5, 'bushFlowers', 1.35],
+    [11.5, 69.5, 'bushFlowers', 1.35],
+    [-10.5, 44.0, 'bushFlowers', 1.25],
+    [10.5, 44.0, 'bushFlowers', 1.25],
+    [14.0, 56.5, 'bushBerries', 1.2],
+    [-14.0, 56.5, 'bushBerries', 1.2],
+    [28.0, 44.5, 'rockLarge', 1.8],
+    [-31.0, 42.5, 'rockLarge', 1.75],
+    [66.0, 32.0, 'bushFlowers', 1.3],
+    [-64.0, 36.0, 'bushBerries', 1.25],
+    [-58.0, -52.0, 'rockLarge', 1.9],
+    [55.0, -54.0, 'bushFlowers', 1.3],
+  ];
+  for (let i = 0; i < gardenAccents.length; i++) {
+    const [ax, az, kind, h] = gardenAccents[i];
+    if (isPointOnAnyRoadOrPlaza(ax, az)) continue;
+    const obj = cityGlbs.nature[kind].clone(true);
+    normalizeStaticGlb(obj, { targetHeight: h, centerXZ: true });
+    obj.position.set(ax, getGrandCityHeightAt(ax, az) - 0.04, az);
+    obj.rotation.y = i * 1.1;
+    group.add(obj);
+  }
+
   // =========================================================================
-  // 9. KayKit Prop Accents (Royal Chest, Market Crates/Barrels, Pole-Mounted Banners)
+  // 9. Unified Stylized City Props (Royal Chest, Barrels, Crates, Carts, Cauldrons, Pole Banners)
   // =========================================================================
   let chestObject: THREE.Object3D | null = null;
   try {
-    const [chest, barrel, crates, bannerBlue, bannerRed] = await Promise.all([
+    const [chest, bannerBlue, bannerRed] = await Promise.all([
       assetLoader.instantiateProp(`${D}chest_gold.gltf`),
-      assetLoader.instantiateProp(`${D}barrel_large.gltf`),
-      assetLoader.instantiateProp(`${D}crates_stacked.gltf`),
       assetLoader.instantiateProp(`${D}banner_blue.gltf`),
       assetLoader.instantiateProp(`${D}banner_red.gltf`),
     ]);
@@ -3204,7 +3052,6 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
       group.add(grp);
     };
 
-    // Pole-mounted Royal Standards flanking South Gate, Gildergreen, & Dragonsreach!
     addMountedBanner(bannerRed, -7.2, 82.0, Math.PI);
     addMountedBanner(bannerRed, 7.2, 82.0, Math.PI);
     addMountedBanner(bannerBlue, -7.5, 57.5, Math.PI);
@@ -3212,23 +3059,25 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
     addMountedBanner(bannerRed, -5.8, 22.5, Math.PI);
     addMountedBanner(bannerRed, 5.8, 22.5, Math.PI);
 
-    // Market & Forge barrels/crates
-    const propSpots: Array<[THREE.Object3D, number, number, number]> = [
-      [barrel, 22.5, 76.5, 0.4],
-      [crates, 25.0, 75.5, 0.9],
-      [barrel, 44.5, 65.5, 1.1],
-      [crates, 47.0, 63.0, 0.2],
-      [barrel, -22.0, 77.5, 0.6],
+    // Unified Quaternius street barrels, crates, alchemy cauldrons & merchant carts!
+    const streetProps: Array<['barrel' | 'crate' | 'cauldron' | 'cart', number, number, number, number]> = [
+      ['barrel', 22.5, 76.5, 0.4, 1.05],
+      ['crate', 24.4, 76.0, 0.9, 1.05],
+      ['cauldron', -41.5, 67.8, 0.3, 1.0],
+      ['barrel', 44.5, 65.5, 1.1, 1.05],
+      ['crate', 46.8, 63.2, 0.2, 1.05],
+      ['cart', -20.5, 76.2, -0.5, 2.25],
+      ['barrel', -22.8, 77.6, 0.6, 1.05],
     ];
-    for (const [tmpl, px, pz, pyaw] of propSpots) {
-      const c = tmpl.clone(true);
+    for (const [kind, px, pz, pyaw, ph] of streetProps) {
+      const c = cityGlbs.props[kind].clone(true);
+      normalizeStaticGlb(c, { targetHeight: ph, centerXZ: true });
       c.position.set(px, getGrandCityHeightAt(px, pz), pz);
       c.rotation.y = pyaw;
-      c.scale.setScalar(1.05);
       group.add(c);
     }
   } catch (err) {
-    console.warn('Optional KayKit city props skipped:', err);
+    console.warn('Optional city props skipped:', err);
   }
 
   // =========================================================================
@@ -3289,7 +3138,7 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
       'npc_adrianne',
       '铁匠·艾德里安',
       '战女铁匠铺主',
-      'rogue',
+      'female',
       20.5,
       76.0,
       -Math.PI * 0.85,
@@ -3309,7 +3158,7 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
       'npc_hulda',
       '老板娘·胡尔达',
       '旗帜客栈掌柜',
-      'rogue',
+      'female',
       61.5,
       46.5,
       -Math.PI * 0.65,
@@ -3319,7 +3168,7 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
       'npc_captain',
       '卫队长·伊里莱斯',
       '南城门铁卫长',
-      'knight',
+      'rogue',
       -5.5,
       79.5,
       Math.PI * 0.12,
@@ -3347,7 +3196,11 @@ export async function buildGrandCity(): Promise<GrandCityResult> {
       portalRing.rotation.z -= dt * 1.8;
     }
     for (const blades of windmillBlades) {
-      blades.rotation.z -= dt * 0.55;
+      if (blades.userData.spinAxis === 'y') {
+        blades.rotateY(dt * 0.72);
+      } else {
+        blades.rotation.z -= dt * 0.55;
+      }
     }
     for (const wm of waterMeshes) {
       const m = wm.material as THREE.MeshStandardMaterial;

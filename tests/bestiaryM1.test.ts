@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   getAffinityMultiplier,
@@ -13,7 +14,8 @@ import {
 } from '../src/core/bestiary/monsterCatalog';
 import { LegacyCombatEngine } from '../src/core/legacy/LegacyCombatEngine';
 import type { CombatActorTarget } from '../src/core/legacy/types';
-import { buildCustomGoblinRig, type GoblinVariantId } from '../src/showcase/GoblinModelBuilder';
+import { HERO_LIST } from '../src/showcase/AssetCatalog';
+import { resolveStylizedAction, STYLIZED_ASSETS } from '../src/showcase/AssetManifest';
 
 describe('Monster Bestiary M1 (Goblins + Undead, Affinities & Skill-Driven AI)', () => {
   it('registers 8 ecological families, 10 playable M1 monsters, 7 Boss profiles, and 4 arena encounters', () => {
@@ -201,30 +203,59 @@ describe('Monster Bestiary M1 (Goblins + Undead, Affinities & Skill-Driven AI)',
     expect(engine.heroStatuses.some((s) => s.type === 'poison' && s.name === '哥布林毒箭')).toBe(true);
   });
 
-  it('uses dedicated custom 3D Goblin rigs (no human-model reuse) and never accumulates roll rotation', () => {
-    const goblinVariants: GoblinVariantId[] = [
-      'goblin_thug',
-      'goblin_archer',
-      'goblin_shaman',
-      'goblin_brute',
-    ];
-    for (const id of goblinVariants) {
-      const def = MONSTER_BY_ID[id];
-      expect(def.visual?.modelUrl).toBe(`procedural://${id}`);
-      const rig = buildCustomGoblinRig(id);
-      expect(rig.weapons.length).toBeGreaterThanOrEqual(1);
-      expect(rig.materials.length).toBeGreaterThanOrEqual(4);
-
-      // Simulate 600 ticks across idle/move/attack/cast/hit and confirm zero pitch/roll accumulation!
-      let elapsed = 0;
-      const states = ['idle', 'move', 'attack', 'cast', 'hit'] as const;
-      for (let i = 0; i < 600; i++) {
-        elapsed += 1 / 60;
-        const st = states[Math.floor(i / 120) % states.length];
-        rig.updateAnimation(1 / 60, st, (i % 60) / 60, elapsed);
-        expect(Math.abs(rig.root.rotation.x)).toBeLessThan(0.01);
-        expect(Math.abs(rig.bodyGroup.rotation.x)).toBeLessThan(0.6);
+  it('unifies all M1 monsters and stylized assets onto verified Quaternius GLB files with fuzzy clip matching', () => {
+    // 1. Every playable M1 monster uses unified stylized Quaternius GLB rigs (zero KayKit / procedural box leftovers!)
+    for (const m of PLAYABLE_MONSTERS) {
+      expect(m.visual?.modelUrl).toMatch(/^\/assets\/stylized\/monsters\/.+\.glb$/);
+      if (m.visual?.rightHandProp) {
+        expect(m.visual.rightHandProp).toMatch(/^\/assets\/stylized\/weapons\/.+\.glb$/);
+      }
+      if (m.visual?.leftHandProp) {
+        expect(m.visual.leftHandProp).toMatch(/^\/assets\/stylized\/weapons\/.+\.glb$/);
       }
     }
+
+    // 2. All heroes & stylized manifest categories point to unified Quaternius .glb assets
+    for (const hero of HERO_LIST) {
+      expect(hero.modelUrl).toMatch(/^\/assets\/stylized\/heroes\/.+\.glb$/);
+    }
+    const allAssetUrls = Object.values(STYLIZED_ASSETS).flatMap((group) => Object.values(group));
+    expect(allAssetUrls.length).toBeGreaterThanOrEqual(53);
+    for (const relUrl of allAssetUrls) {
+      expect(relUrl).toMatch(/^\/assets\/(stylized|companions)\/.+\.glb$/);
+    }
+
+    // 3. Fuzzy animation resolver maps all legacy Battleheart intents cleanly onto Quaternius clip names
+    const dummyObj = new THREE.Object3D();
+    const mixer = new THREE.AnimationMixer(dummyObj);
+    const clipNames = [
+      'CharacterArmature|Idle',
+      'CharacterArmature|Idle_Sword',
+      'CharacterArmature|Walk',
+      'CharacterArmature|Run',
+      'CharacterArmature|Sword_Slash',
+      'CharacterArmature|Punch_Right',
+      'CharacterArmature|Gun_Shoot',
+      'CharacterArmature|HitRecieve',
+      'CharacterArmature|Death',
+      'CharacterArmature|Wave',
+      'CharacterArmature|Roll',
+    ];
+    const actions = new Map<string, THREE.AnimationAction>();
+    for (const cn of clipNames) {
+      actions.set(cn, mixer.clipAction(new THREE.AnimationClip(cn, 1.0, [])));
+    }
+    expect(resolveStylizedAction(actions, 'Idle')?.getClip().name).toBe('CharacterArmature|Idle');
+    expect(resolveStylizedAction(actions, 'Running_A')?.getClip().name).toBe('CharacterArmature|Run');
+    expect(resolveStylizedAction(actions, '1H_Melee_Attack_Slice_Diagonal')?.getClip().name).toBe(
+      'CharacterArmature|Sword_Slash'
+    );
+    expect(resolveStylizedAction(actions, 'Spellcast_Shoot')?.getClip().name).toBe(
+      'CharacterArmature|Gun_Shoot'
+    );
+    expect(resolveStylizedAction(actions, 'Hit_A')?.getClip().name).toBe('CharacterArmature|HitRecieve');
+    expect(resolveStylizedAction(actions, 'Death_C_Skeletons')?.getClip().name).toBe(
+      'CharacterArmature|Death'
+    );
   });
 });
